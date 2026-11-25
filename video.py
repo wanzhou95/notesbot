@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -50,7 +51,23 @@ VIDEO_DIR = ENV.get("VIDEO_DIR", "03-Resources/视频字幕").strip("/")
 WORK_ROOT = DATA_DIR / "video_work"
 MAX_MINUTES = int(ENV.get("VIDEO_MAX_MIN", "180") or 180)
 ASR_MODEL = ENV.get("MODEL_ASR", "glm-asr-2512").strip() or "glm-asr-2512"
+# 语音识别供应商：
+#   sensevoice（默认）—— 本地 sherpa-onnx 跑 SenseVoice-Small int8，0 元/RTF≈0.06/峰值约 421MB
+#   deepseek —— 云端按小时计费（约 0.41 元/小时），本地不可用时自动兜底
+#   glm —— 智谱，支持把上一段当 prompt（需有资源包）
+ASR_PROVIDER = (ENV.get("ASR_PROVIDER", "sensevoice") or "sensevoice").strip().lower()
+# SenseVoice 模型目录（需 model.int8.onnx + tokens.txt，共约 230MB）
+SENSEVOICE_DIR = Path(ENV.get("SENSEVOICE_DIR") or (DATA_DIR / "models" / "sensevoice"))
+SENSEVOICE_THREADS = max(1, int(ENV.get("SENSEVOICE_THREADS", "2") or 2))
+# 加载本地模型前要求的最低可用内存（MB）。实测单进程峰值约 421MB，留出余量给 web 本身
+SENSEVOICE_MIN_FREE_MB = int(ENV.get("SENSEVOICE_MIN_FREE_MB", "520") or 520)
+# 本地识别同时只允许 1 段（421MB × N 会把 1.9G 机器拖进 OOM）
+ASR_CONCURRENCY = max(1, int(ENV.get("ASR_CONCURRENCY", "1") or 1))
 CHUNK_SEC = 28
+
+
+class AsrQuotaError(RuntimeError):
+    """ASR 额度/鉴权类致命错误：重试和继续下一段都没意义，必须立即终止整个任务。"""
 VIDEO_EXTS = {"mp4", "mkv", "mov", "avi", "flv", "webm", "m4v", "ts", "wmv", "mpg", "mpeg"}
 AUDIO_EXTS = {"mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "amr"}
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -486,8 +503,40 @@ def slice_audio(src, outdir, seconds=CHUNK_SEC):
     return sorted(outdir.glob("c*.wav"))
 
 
-def asr_file(path, prev_text=""):
-    """单段音频 → 文字（GLM-ASR，单次 ≤30 秒 / 25MB）。"""
+def asr_deepseek(path):
+    """DeepSeek ASR：POST /v1/tools/asr。
+
+    限制：单次 ≤120 秒 / ≤8 MiB，16-bit PCM WAV 或 Ogg Opus；无 prompt 参数，
+    语言自动检测（支持中文/粤语等 21 种）。我们的切片是 28 秒单声道 16k WAV，正好符合。
+    计费按音频时长（比智谱便宜，约 $0.116/小时，限时五折）。
+    """
+    key = ENV.get("DEEPSEEK_API_KEY", "")
+    if not key:
+        raise AsrQuotaError("缺少 DEEPSEEK_API_KEY，无法用 DeepSeek 转写")
+    base = ENV.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
+    name = getattr(path, "name", None) or str(path).rsplit("/", 1)[-1]
+    with open(path, "rb") as f:
+        r = httpx.post(base + "/v1/tools/asr",
+                       headers={"Authorization": "Bearer " + key},
+                       files={"file": (name, f, "audio/wav")}, timeout=180)
+    if r.status_code != 200:
+        body = r.text[:200]
+        # 401 鉴权失效、402 余额不足 → 致命，重试没意义
+        if r.status_code in (401, 402):
+            raise AsrQuotaError("DeepSeek ASR 不可用（HTTP %s，余额不足或 key 失效）：%s"
+                                % (r.status_code, body))
+        # 429 是账号级并发超限（上限 50 个进行中），属于临时状态，交给上层退避重试
+        if r.status_code == 429:
+            raise RuntimeError("DeepSeek ASR 并发超限（HTTP 429），稍后重试")
+        if r.status_code == 503:
+            raise RuntimeError("DeepSeek ASR 服务繁忙，稍后重试")
+        raise RuntimeError("DeepSeek ASR HTTP %s %s" % (r.status_code, body))
+    d = r.json()
+    return re.sub(r"\s+", " ", (d.get("text") or "").strip())
+
+
+def _asr_glm(path, prev_text=""):
+    """智谱 ASR：单次 ≤30 秒 / 25MB，支持 prompt 传上一段做上下文。"""
     key = ENV.get("GLM_API_KEY", "")
     if not key:
         raise RuntimeError("缺少 GLM_API_KEY，无法转写")
@@ -496,12 +545,22 @@ def asr_file(path, prev_text=""):
     data = {"model": ASR_MODEL, "stream": "false"}
     if prev_text:
         data["prompt"] = prev_text[-600:]      # 上一段当上下文，术语/人名更连贯
+    name = getattr(path, "name", None) or str(path).rsplit("/", 1)[-1]
     with open(path, "rb") as f:
         r = httpx.post(url, headers={"Authorization": "Bearer " + key},
-                       data=data, files={"file": (path.name, f, "audio/wav")},
+                       data=data, files={"file": (name, f, "audio/wav")},
                        timeout=120)
     if r.status_code != 200:
-        raise RuntimeError("ASR HTTP %s %s" % (r.status_code, r.text[:160]))
+        body = r.text[:200]
+        # 智谱 ASR 单独计费：资源包/余额用完返 429 code 1113。
+        # 这种错必须往上抛成「额度不足」，否则每段都被吞掉，最后只报「转写结果为空」，
+        # 排查时会误以为是音频没声音（2026-11-20 踩过）。
+        if r.status_code == 429 or "1113" in body or "余额不足" in body:
+            raise AsrQuotaError("ASR 额度不足（智谱语音识别资源包/余额用完），"
+                                "请到智谱开放平台充值后重试")
+        if r.status_code in (401, 403):
+            raise AsrQuotaError("ASR 鉴权失败（GLM_API_KEY 失效或没有语音识别权限）：%s" % body)
+        raise RuntimeError("ASR HTTP %s %s" % (r.status_code, body))
     d = r.json()
     text = (d.get("text") or "").strip()
     if not text:
@@ -510,6 +569,103 @@ def asr_file(path, prev_text=""):
         except Exception:
             text = ""
     return re.sub(r"\s+", " ", text)
+
+
+# ---- 本地语音识别：SenseVoice-Small（sherpa-onnx / int8，无需 torch、无需联网）----
+_sv_lock = threading.Lock()
+_sv_rec = None
+_sv_load_err = ""
+_ASR_SLOT = threading.Semaphore(ASR_CONCURRENCY)   # 本地识别限流，防内存叠加
+FALLBACK_LOG = DATA_DIR / "asr_fallback.log"
+
+
+def _sensevoice_rec():
+    """懒加载识别器：首次约 1.6 秒、常驻约 330MB，之后复用。"""
+    global _sv_rec, _sv_load_err
+    if _sv_rec is not None:
+        return _sv_rec
+    with _sv_lock:
+        if _sv_rec is not None:
+            return _sv_rec
+        if _sv_load_err:
+            raise RuntimeError(_sv_load_err)
+        try:
+            import sherpa_onnx
+        except Exception as e:
+            _sv_load_err = "未安装 sherpa-onnx（%s）" % e
+            raise RuntimeError(_sv_load_err)
+        model = SENSEVOICE_DIR / "model.int8.onnx"
+        tokens = SENSEVOICE_DIR / "tokens.txt"
+        if not model.is_file() or not tokens.is_file():
+            _sv_load_err = "SenseVoice 模型缺失：%s（需 model.int8.onnx + tokens.txt）" % SENSEVOICE_DIR
+            raise RuntimeError(_sv_load_err)
+        try:
+            _sv_rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+                model=str(model), tokens=str(tokens), num_threads=SENSEVOICE_THREADS,
+                use_itn=True, language="zh", debug=False)
+        except Exception as e:
+            _sv_load_err = "SenseVoice 初始化失败：%s" % e
+            raise RuntimeError(_sv_load_err)
+        return _sv_rec
+
+
+def _wav_samples(path):
+    """wav → (float 采样点, 采样率)。切片由 ffmpeg 保证 16k 单声道 s16le。"""
+    import array
+    import wave
+    with wave.open(str(path), "rb") as w:
+        sr, ch, raw = w.getframerate(), w.getnchannels(), w.readframes(w.getnframes())
+    a = array.array("h")
+    a.frombytes(raw)
+    if ch > 1:
+        a = a[::ch]
+    return [x / 32768.0 for x in a], sr
+
+
+def _asr_note_fallback(err):
+    """本地识别失败回落云端时留痕，便于回溯「这一段为什么走了云」。"""
+    try:
+        with open(FALLBACK_LOG, "a", encoding="utf-8") as f:
+            f.write("%s\tSenseVoice 本地失败，回落 DeepSeek\t%s\n"
+                    % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), str(err)[:200]))
+    except Exception:
+        pass
+
+
+def _asr_sensevoice(path):
+    """本地 SenseVoice-Small（int8）：0 元、RTF≈0.06、峰值约 421MB。"""
+    with _ASR_SLOT:
+        if _sv_rec is None:
+            avail = _mem_available_mb()
+            if avail < SENSEVOICE_MIN_FREE_MB:
+                raise RuntimeError("可用内存 %.0fMB < %dMB，本地识别暂不启动"
+                                   % (avail, SENSEVOICE_MIN_FREE_MB))
+        rec = _sensevoice_rec()
+        samples, sr = _wav_samples(path)
+        st = rec.create_stream()
+        st.accept_waveform(sr, samples)
+        rec.decode_stream(st)
+        return re.sub(r"\s+", " ", (st.result.text or "").strip())
+
+
+def asr_file(path, prev_text=""):
+    """单段音频 → 文字。由 ASR_PROVIDER 决定，默认本地 SenseVoice，失败自动回落云端。
+
+    - sensevoice（默认）：本地跑，0 成本；内存不足/模型缺失/异常时回落 DeepSeek
+    - deepseek：云端按小时计费，无 prompt 参数，语言自动检测
+    - glm：支持把上一段当 prompt，术语/人名更连贯（需有额度）
+    """
+    if ASR_PROVIDER == "glm":
+        return _asr_glm(path, prev_text)
+    if ASR_PROVIDER == "sensevoice":
+        try:
+            return _asr_sensevoice(path)
+        except AsrQuotaError:
+            raise
+        except Exception as e:
+            _asr_note_fallback(e)
+            return asr_deepseek(path)
+    return asr_deepseek(path)
 
 
 def transcribe_media(path, workdir, on_progress=None):
@@ -531,11 +687,15 @@ def transcribe_media(path, workdir, on_progress=None):
             try:
                 text = asr_file(p, prev)
                 break
+            except AsrQuotaError:
+                raise                      # 额度/鉴权问题，继续跑只会每段都白白失败
             except Exception as e:
                 if attempt == 1:
                     fails += 1
                     if fails >= 5 and i < 3:
                         raise RuntimeError("ASR 连续失败：%s" % e)
+                else:
+                    time.sleep(2)          # 429 并发超限 / 503 繁忙，等一下再试一次
         if not text or len(text) <= 1:          # 纯音乐/静音常返回空或单个符号
             continue
         # 连续 3 段输出同一句话 = 模型在复读（常见于长静音），丢掉
@@ -733,6 +893,19 @@ def list_notes(user, limit=50):
     return out
 
 
+def list_series(user):
+    """视频字幕目录下已有的系列（一级子目录），给前端下拉选择用。
+
+    只列一级目录：save_note 的系列名会过 _safe_name（斜杠被剔掉），
+    系列本来就只能是 `视频字幕/<系列>/` 这一层。
+    """
+    d = user_dir(user) / VIDEO_DIR
+    if not d.is_dir():
+        return []
+    return sorted(p.name for p in d.iterdir()
+                  if p.is_dir() and not p.name.startswith("."))
+
+
 def find_by_source(user, source):
     """同一个链接不重复花钱。
 
@@ -754,7 +927,27 @@ def find_by_source(user, source):
 
 JOBS = {}
 _JOBS_LOCK = threading.Lock()
-_QUEUE = threading.Semaphore(1)          # 一次只跑一个，避免并发烧钱
+# 同时处理几个视频任务。默认 1：本机 2 核 1.9G，本地 ASR 单进程峰值约 421MB，
+# 再加上 ffmpeg 切片是 CPU 密集型，并发跑只会互相拖慢并逼近 OOM。
+# 想放开用 VIDEO_CONCURRENCY 覆盖，但必须先确认内存余量。
+MAX_CONCURRENT = max(1, int(ENV.get("VIDEO_CONCURRENCY", "1") or 1))
+_QUEUE = threading.Semaphore(MAX_CONCURRENT)
+# 当前真正在跑的任务 id（区别于"在排队等信号量"的）
+RUNNING = set()
+# 可用内存低于这个值就先等，别让几个任务把机器撑爆（2G 内存机器默认 220MB）
+MIN_FREE_MB = int(ENV.get("VIDEO_MIN_FREE_MB", "220") or 220)
+
+
+def _mem_available_mb():
+    """读 /proc/meminfo 的 MemAvailable，非 Linux 或读不到时返回大数（不拦截）。"""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) / 1024.0
+    except Exception:
+        pass
+    return 999999.0
 
 
 def _set(jid, **kw):
@@ -767,6 +960,35 @@ def get_job(jid):
     with _JOBS_LOCK:
         j = JOBS.get(jid)
         return dict(j) if j else None
+
+
+def list_jobs(user, done_limit=3):
+    """某用户的任务快照，给前端「处理中」列表用。
+
+    并发跑 N 个之后，光看索引会算错，所以用 RUNNING 集合标记真正在跑的：
+      running=True      → 正在跑（显示具体阶段和进度条）
+      running=False, queued=0 → 有槽位就会立刻开跑
+      running=False, queued=N → 前面还有 N 个同样在等的任务
+    末尾附带最近几个已完成的任务（含失败的），前端用来提示错误和刷新列表。
+    """
+    with _JOBS_LOCK:
+        items = [dict(j) for j in JOBS.values() if j.get("user") == user]
+        running = set(RUNNING)
+    items.sort(key=lambda j: j.get("t", 0))
+    pending = [j for j in items if not j.get("done")]
+    ahead = 0
+    for j in pending:
+        if j["id"] in running:
+            j["queued"] = 0
+            j["running"] = True
+        else:
+            j["queued"] = ahead          # 只统计"还在等"的任务，不把在跑的算进去
+            j["running"] = False
+            ahead += 1
+    finished = [j for j in items if j.get("done")][-done_limit:]
+    for j in finished:
+        j["queued"] = 0
+    return pending + finished
 
 
 def create_job(user, title_hint="", series=""):
@@ -802,7 +1024,14 @@ def _run(jid, url, file_path):
     work = WORK_ROOT / jid
     try:
         with _QUEUE:
+            with _JOBS_LOCK:
+                RUNNING.add(jid)
             _set(jid, stage="准备中")
+            # 内存闸门：2G 小机器同时跑 3 个任务时，先把可用内存等出来再开工，
+            # 宁可慢一点也不要被 OOM 杀掉整个服务（杀掉会连排队任务一起没）。
+            while _mem_available_mb() < MIN_FREE_MB:
+                _set(jid, stage="等待内存（当前可用 %.0f MB）…" % _mem_available_mb())
+                time.sleep(5)
             work.mkdir(parents=True, exist_ok=True)
             job = get_job(jid) or {}
             user = job.get("user")
@@ -865,7 +1094,8 @@ def _run(jid, url, file_path):
                     src, work,
                     on_progress=lambda i, n: _set(jid, step=i, total=n,
                                                   stage="转写中 %d/%d 段" % (i, n)))
-                method = "GLM-ASR 转写"
+                _label = {"glm": "GLM", "sensevoice": "SenseVoice 本地"}.get(ASR_PROVIDER, "DeepSeek")
+                method = "%s ASR 转写" % _label
 
             _set(jid, stage="生成速览")
             summary = summarize(pairs)
@@ -879,4 +1109,6 @@ def _run(jid, url, file_path):
         _set(jid, stage="失败", done=True, err=str(e)[:300],
              elapsed=round((datetime.now() - t0).total_seconds(), 1))
     finally:
+        with _JOBS_LOCK:
+            RUNNING.discard(jid)      # 不管成功失败，都要从"正在跑"里摘掉
         shutil.rmtree(work, ignore_errors=True)
