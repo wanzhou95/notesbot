@@ -608,6 +608,10 @@ def process_api(request: Request, body: dict):
             return {"ok": True, "action": "save", "msg": "图片已存入图库：%s" % rel}
         # 文件
         if action == "organize":
+            # HTML：不抽文字、不建笔记，原始字节在上传时已存进 _assets，这里只回执
+            if upload_mod.is_raw(p.name):
+                return {"ok": True, "action": "save", "path": rel,
+                        "msg": "HTML 已原样保存（未做文字提取）"}
             cat, nrel, dup = upload_mod.organize(u, p.name, data)
             return {"ok": True, "action": "organize", "category": cat,
                     "note": nrel, "dedup": dup}
@@ -620,11 +624,12 @@ def process_api(request: Request, body: dict):
 
 
 @app.get("/api/asset/{rel:path}")
-def asset_view(request: Request, rel: str):
+def asset_view(request: Request, rel: str, download: int = 0):
     """打开上传的原始附件（html/pdf/图片等）。
 
     只允许访问 `_assets/` 目录；html/pdf/图片内联返回，手机浏览器点链接即可直接渲染
-    （html 里的 JS 交互、localStorage 进度都能正常用）。其余类型按附件下载。
+    （html 里的 JS 交互、localStorage 进度都能正常用）。`?download=1` 强制按附件下载，
+    用于把原文件存到本地后转发。其余类型默认按附件下载。
     """
     u = require(request)
     rel = rel.lstrip("/")
@@ -639,6 +644,8 @@ def asset_view(request: Request, rel: str):
     ct = ct or "application/octet-stream"
     inline = p.suffix.lower() in (".html", ".htm", ".png", ".jpg", ".jpeg",
                                   ".gif", ".webp", ".svg", ".pdf")
+    if download:
+        inline = False
     disp = "inline" if inline else "attachment"
     return FileResponse(str(p), media_type=ct, headers={
         "Content-Disposition": "%s; filename*=UTF-8''%s" % (disp, quote(p.name)),
@@ -694,7 +701,7 @@ def api_tasks(request: Request):
 
 @app.post("/api/task/adopt")
 def api_task_adopt(request: Request, body: dict):
-    """把 01-Projects 根目录的散笔记转成一个正式任务。"""
+    """把 01-Projects-任务 根目录的散笔记转成一个正式任务。"""
     u = require(request)
     import tasks
     filename = (body.get("path") or "").strip()
@@ -782,7 +789,10 @@ def api_task_search(request: Request, q: str = ""):
             "parent": t.get("parent") or "",
         })
     rank = {"doing": 0, "todo": 1, "done": 2}
-    out.sort(key=lambda x: (rank.get(x["status"], 3), x["name"]))
+    # 名字完全对上（忽略大小写）的候选永远排第一：搜「提示词」时不该让「ai提示词」占首位，
+    # 前端回车会取第一条，排错就是记错项目
+    out.sort(key=lambda x: (0 if x["name"].lower() == ql else 1,
+                            rank.get(x["status"], 3), x["name"]))
     return {"list": out[:20], "q": q}
 
 
@@ -905,12 +915,19 @@ def ctx(request: Request):
     u = require(request)
     st = storage.load_state(u)
     active = st.get("active")
-    name = None
+    name = parent = None
     if active:
         import tasks
         t = tasks.read_task(u, active)
         name = t["name"] if t else active
-    return {"active": name, "slug": active}
+        if t and t.get("parent"):
+            parent = t["parent"]
+        elif active and "/" in active:      # frontmatter 没写 parent，就从 slug 的父段取名
+            p = tasks.read_task(u, active.rsplit("/", 1)[0])
+            parent = p["name"] if p else active.rsplit("/", 1)[0]
+    # label：带上级路径的完整显示名。库里有多个同名/近名项目时，光看名字分不清记到哪。
+    label = ("%s / %s" % (parent, name)) if (parent and name) else name
+    return {"active": name, "slug": active, "parent": parent, "label": label}
 
 
 @app.get("/api/videos")
@@ -1085,7 +1102,7 @@ def ask(request: Request, body: dict):
 
 @app.post("/api/save-page")
 def api_save_page(request: Request, body: dict):
-    """把一次问答存成知识页草稿（06-Wiki/_待审/），带来源可回溯。"""
+    """把一次问答存成知识页草稿（06-Wiki-定义/_待审/），带来源可回溯。"""
     u = require(request)
     q = (body.get("question") or "").strip()
     ans = (body.get("answer") or "").strip()

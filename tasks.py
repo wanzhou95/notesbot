@@ -4,10 +4,10 @@
 --------
 1. 不用数据库存任务。任务的全部状态都在主文件的 frontmatter 和 checkbox 里，
    所以你在 Obsidian/手机里勾一下，bot 下次读文件就知道了 —— 没有同步逻辑。
-2. 任务主文件 = 01-Projects/<日期-任务名>/<任务名>.md
+2. 任务主文件 = 01-Projects-任务/<日期-任务名>/<任务名>.md
    主文件名必须等于任务名，Obsidian 双链 [[任务名]] 才能解析（星图前提）。
 3. 状态三段式：todo 待办 / doing 进行中 / done 已完成
-4. 总览 01-Projects/00-任务总览.md 由 bot 生成，手改会被下次刷新覆盖。
+4. 总览 01-Projects-任务/00-任务总览.md 由 bot 生成，手改会被下次刷新覆盖。
 
 主文件长这样
 -----------
@@ -42,7 +42,7 @@ from datetime import datetime
 
 from config import user_dir
 
-PROJECTS = "01-Projects"
+PROJECTS = "01-Projects-任务"
 INDEX_NAME = "00-任务总览.md"
 GUIDE_NAME = "行动攻略.md"
 FLOW_NAME = "步骤记录.md"
@@ -254,9 +254,9 @@ def read_task(user, slug):
 
 
 def list_tasks(user):
-    """遍历 01-Projects 下所有任务目录，含嵌套在父目录里的子任务。
+    """遍历 01-Projects-任务 下所有任务目录，含嵌套在父目录里的子任务。
 
-    返回的 slug 是相对 01-Projects 的路径（如 `2026-11-11-父/2026-11-11-子`），
+    返回的 slug 是相对 01-Projects-任务 的路径（如 `2026-11-11-父/2026-11-11-子`），
     所有按 `projects_root(user) / slug` 取目录的地方都天然兼容。
     """
     out = []
@@ -278,9 +278,9 @@ def list_tasks(user):
 
 
 def list_orphan_notes(user):
-    """01-Projects 根目录下，没被收纳进任务目录的散笔记。
+    """01-Projects-任务 根目录下，没被收纳进任务目录的散笔记。
 
-    成因：AI 归类把「obsidian知识库搭建」这类内容归到 01-Projects，
+    成因：AI 归类把「obsidian知识库搭建」这类内容归到 01-Projects-任务，
     write_note 直接在根目录写了一个 <时间戳>-<标题>.md，但任务体系只认
     <日期-任务名>/<任务名>.md 的子目录结构，所以这些笔记在任务页一直不可见。
     """
@@ -323,7 +323,7 @@ def adopt_note(user, filename, name=None):
     root = projects_root(user)
     p = root / filename
     if p.parent != root or not p.is_file() or p.suffix.lower() != ".md":
-        return None, "文件不存在或不在 01-Projects 根目录"
+        return None, "文件不存在或不在 01-Projects-任务 根目录"
     if p.name in (INDEX_NAME, GUIDE_NAME, FLOW_NAME) or p.name.startswith(("_", ".")):
         return None, "这个文件不能转"
     try:

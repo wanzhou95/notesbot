@@ -1,9 +1,9 @@
-"""技能卡（05-Skills）与知识页（06-Wiki）：读取、召回、按卡执行。
+"""技能卡（05-Skills-技能）与知识页（06-Wiki-定义）：读取、召回、按卡执行。
 
 分工
 ----
-- 05-Skills  可执行的操作流程（how-to）：什么时候用、步骤、坑、检查项
-- 06-Wiki    定型的知识词条（what-is）：定义、要点、边界
+- 05-Skills-技能  可执行的操作流程（how-to）：什么时候用、步骤、坑、检查项
+- 06-Wiki-定义    定型的知识词条（what-is）：定义、要点、边界
 
 三个入口
 --------
@@ -27,7 +27,7 @@ B 向（执行）
 
 草稿不参与
 ----------
-DIGEST_DRAFT=1 时归纳产出落在 `05-Skills/_待审/`，那是等你确认的草稿，
+DIGEST_DRAFT=1 时归纳产出落在 `05-Skills-技能/_待审/`，那是等你确认的草稿，
 不进召回、不进列表，挪到正式目录后才生效（目录名以 _ 开头即被忽略）。
 """
 import re
@@ -35,8 +35,8 @@ import re
 import tasks
 from config import user_dir
 
-SKILL_DIR = "05-Skills"
-WIKI_DIR = "06-Wiki"
+SKILL_DIR = "05-Skills-技能"
+WIKI_DIR = "06-Wiki-定义"
 DRAFT_DIR = "_待审"
 
 CARD_DIRS = (SKILL_DIR, WIKI_DIR)

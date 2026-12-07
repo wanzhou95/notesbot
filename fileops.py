@@ -7,7 +7,7 @@
 2. **模型只输出 JSON，不碰文件**：调用明确指定 `glm-4.7-flash`（不受设置页 DeepSeek 开关
    影响），输出 action ∈ {mkdir, move, rename, none}。解析失败一律当 none。
 3. **路径白名单**：所有目标相对用户库根；禁止 `..` / 绝对路径 / 盘符 / 隐藏目录 /
-   系统目录（`_index`、`_assets`、`.obsidian` …）/ 任务区 `01-Projects`；再叠加
+   系统目录（`_index`、`_assets`、`.obsidian` …）/ 任务区 `01-Projects-任务`；再叠加
    `Path.resolve()` 与 `startswith(root)` 双保险。
 4. **绝不覆盖**：目标已存在就拒绝；move/rename 的源必须唯一命中，多个或零个都拒绝并列出候选。
 5. **操作日志**：每次写操作追加到 `_index/文件操作日志.md`（`_index` 不进 RAG），
@@ -53,13 +53,13 @@ def looks_like_op(text):
         return False
     if _V_MK.search(t) and _N_DIR.search(t):
         return True
-    # 移动动词本身够强：目标目录名（02-Areas / 03…）就算路径线索，
-    # 不能要求句中一定出现「笔记」二字，否则「把 心流 移到 02-Areas」会被漏掉。
+    # 移动动词本身够强：目标目录名（02-Areas-知识 / 03…）就算路径线索，
+    # 不能要求句中一定出现「笔记」二字，否则「把 心流 移到 02-Areas-知识」会被漏掉。
     return bool(_V_MV.search(t) and (_N_FILE.search(t) or _PATHY.search(t)))
 
 
-# ---- 允许写入的顶层分类（01-Projects 是任务体系专用，禁止自然语言乱动）----
-ALLOWED_TOP = set(CATEGORIES) - {"01-Projects"}
+# ---- 允许写入的顶层分类（01-Projects-任务 是任务体系专用，禁止自然语言乱动）----
+ALLOWED_TOP = set(CATEGORIES) - {"01-Projects-任务"}
 FORBIDDEN_PARTS = {"_index", "_assets", ".obsidian", ".git", ".stversions", ".trash",
                    ".sync", "_待审", "node_modules"}
 # 目录下允许操作的顶层白名单提示，给模型当参考
@@ -69,12 +69,12 @@ PROMPT = """你是一个知识库文件操作助手。判断用户这句话是�
 
 库是 Obsidian 风格的 Markdown 文件夹，顶层只有这些分类目录（可写）：
 %s
-其中 `01-Projects` 是任务体系专用目录，禁止在其中创建/移动/改名。用户说「03」指 `03-Resources`，「02」指 `02-Areas`，以此类推。
+其中 `01-Projects-任务` 是任务体系专用目录，禁止在其中创建/移动/改名。用户说「03」指 `03-Resources-资源`，「02」指 `02-Areas-知识`，以此类推。
 
 只输出一个 JSON 对象，不要解释、不要 Markdown 代码块：
 - 不是文件操作（只是普通笔记内容、提问、闲聊）：{"action":"none"}
-- 建目录：{"action":"mkdir","path":"03-Resources/AI学习"}
-- 移动笔记：{"action":"move","src":"要移动的笔记关键词","dst_dir":"02-Areas"}
+- 建目录：{"action":"mkdir","path":"03-Resources-资源/AI学习"}
+- 移动笔记：{"action":"move","src":"要移动的笔记关键词","dst_dir":"02-Areas-知识"}
 - 改名（笔记或目录）：{"action":"rename","src":"原名关键词","new_name":"新名字"}
 
 严格要求：

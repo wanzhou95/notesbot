@@ -152,7 +152,7 @@ def create_project(user, name):
 
 
 def project_dir(user, slug):
-    return user_dir(user) / "01-Projects" / slug
+    return user_dir(user) / "01-Projects-任务" / slug
 
 
 def append_step(user, slug, text):

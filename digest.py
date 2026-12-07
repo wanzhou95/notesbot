@@ -2,8 +2,8 @@
 
 分工
 ----
-- 05-Skills  可执行的操作流程（how-to）：什么时候用、步骤、坑、检查项
-- 06-Wiki    定型的知识词条（what-is）：定义、要点、关联
+- 05-Skills-技能  可执行的操作流程（how-to）：什么时候用、步骤、坑、检查项
+- 06-Wiki-定义    定型的知识词条（what-is）：定义、要点、关联
 
 四条硬规矩
 ----------
@@ -51,13 +51,13 @@ LEDGER_REL = "_index/归纳台账.md"
 DRAFT = ENV.get("DIGEST_DRAFT", "1") == "1"
 MAX_PER_RUN = int(ENV.get("DIGEST_MAX", "3") or 3)
 
-SKILL_DIR = "05-Skills"
-WIKI_DIR = "06-Wiki"
+SKILL_DIR = "05-Skills-技能"
+WIKI_DIR = "06-Wiki-定义"
 DRAFT_DIR = "_待审"
 
 SKIP_DIRS = {".git", "_index", "_assets", ".stversions", ".obsidian", ".trash",
              # 视频字幕是「给人看的材料」，不做归纳素材（避免把别人的话当自己的经验）
-             ENV.get("VIDEO_DIR", "03-Resources/视频字幕").strip("/").split("/")[-1]}
+             ENV.get("VIDEO_DIR", "03-Resources-资源/视频字幕").strip("/").split("/")[-1]}
 
 SKILL_PROMPT = """你是个人知识库的整理助手。把下面这份项目记录提炼成一张「技能卡」。
 
@@ -439,18 +439,18 @@ def make_skill_card(user, slug, title):
     except Exception as e:
         return "生成失败：%s" % e
     path = _write_card(user, md, title, "skill", draft=False)
-    return "技能卡已生成：05-Skills/%s\n别名 %d 个：%s\n以后搜这些词都能命中它。" % (
+    return "技能卡已生成：05-Skills-技能/%s\n别名 %d 个：%s\n以后搜这些词都能命中它。" % (
         path.name, len(al), "、".join(al) if al else "（模型没给，可手动补）")
 
 
 def make_wiki_page(user, title, text, source_name=""):
-    """把一段材料整理成知识词条（06-Wiki）。"""
+    """把一段材料整理成知识词条（06-Wiki-定义）。"""
     md, _al = _gen(title, text, "wiki", source_name or title, user=user)
     return _write_card(user, md, title, "wiki", draft=False)
 
 
 def save_qa_page(user, question, answer, sources=None, title=""):
-    """把一次问答存成知识页草稿（06-Wiki/_待审/），带来源可回溯。
+    """把一次问答存成知识页草稿（06-Wiki-定义/_待审/），带来源可回溯。
 
     强制走草稿：用户审核「通过」后才转正进 RAG。绝不直接写正式目录。
     """

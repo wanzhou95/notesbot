@@ -10,7 +10,7 @@ FONT = "Noto Sans CJK SC"
 
 
 def guide_path(user, slug):
-    return user_dir(user) / "01-Projects" / slug / "行动攻略.md"
+    return user_dir(user) / "01-Projects-任务" / slug / "行动攻略.md"
 
 
 def read_guide(user, slug):

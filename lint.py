@@ -9,7 +9,7 @@ from datetime import datetime
 import tasks
 from config import user_dir
 
-SCAN_DIRS = ("05-Skills", "06-Wiki", "02-Areas")
+SCAN_DIRS = ("05-Skills-技能", "06-Wiki-定义", "02-Areas-知识")
 DRAFT_DIR = "_待审"
 REPORT_REL = "_index/体检报告.md"
 SKIP_PARTS = {"_index", "_assets", ".trash", ".stversions", ".obsidian", ".git"}
@@ -114,7 +114,7 @@ def run_lint(user):
     for rel, stem, title, aliases, has_source, body in pages:
         if not has_source:
             no_source.append(rel)
-        if rel.startswith(("05-Skills/", "06-Wiki/")) and not aliases:
+        if rel.startswith(("05-Skills-技能/", "06-Wiki-定义/")) and not aliases:
             no_alias.append(rel)
         if not inbound.intersection({stem, title} | set(aliases)):
             orphans.append((rel, title))

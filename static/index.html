@@ -190,7 +190,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 </style>
 </head>
 <body>
-<div class="hd"><b>📓 我的知识库</b><span class="ver">v21</span></div>
+<div class="hd"><b>📓 我的知识库</b><span class="ver">v23</span></div>
 <div class="wrap">
 <div class="tabs">
 <button id="tab-write" class="on" onclick="switchPane('write')">写笔记</button>
@@ -228,7 +228,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
       <div id="swList" class="sw-list" style="display:none"></div>
     </div>
     <textarea id="txt" class="inp" rows="4" placeholder="写点什么，或输入命令：开始 X / 结束 / 列表"></textarea>
-    <div class="mut" style="margin-top:6px">也可以直接说人话整理库：「在 03 下建个 AI学习 目录」「把刚才那条笔记移到 02-Areas」「把 图文信息 改名成 图文资料」</div>
+    <div class="mut" style="margin-top:6px">也可以直接说人话整理库：「在 03 下建个 AI学习 目录」「把刚才那条笔记移到 02-Areas-知识」「把 图文信息 改名成 图文资料」</div>
     <div class="row" style="margin-top:8px"><button class="btn" onclick="send()">发送</button><button class="btn ghost" onclick="pickFile()">📎 上传</button></div>
     <input type="file" id="file" multiple accept="image/*,.txt,.md,.docx,.csv,.json,.log,.yaml,.html" style="display:none">
     <div id="uploads" style="margin-top:8px"></div>
@@ -253,7 +253,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <div id="tkmsg" style="display:none" class="msg"></div>
   </div>
   <div class="card" id="orphanCard" style="display:none">
-    <div class="mut" style="margin-bottom:8px">未纳入任务的笔记（散落在 01-Projects 根目录）</div>
+    <div class="mut" style="margin-bottom:8px">未纳入任务的笔记（散落在 01-Projects-任务 根目录）</div>
     <div id="orphanList"></div>
   </div>
   <div class="card">
@@ -461,15 +461,26 @@ window.renderUploads = function(){
     var acts = '';
     if(u.kind === 'image'){
       acts = '<button onclick="procUp(\'' + k + '\',\'ocr\',this)">识别文字</button>';
+    } else if(u.kind === 'html'){
+      // HTML 原样保存，不抽文字（剥标签剩下的是一堆零散词，没用还占地方）
+      if(u.path){
+        var enc = u.path.split('/').map(encodeURIComponent).join('/');
+        acts = '<a class="exp" href="/api/asset/' + enc + '" target="_blank" rel="noopener noreferrer">打开</a>'
+             + ' <a class="exp" href="/api/asset/' + enc + '?download=1">下载</a>'
+             + ' <button onclick="copyAssetPath(\'' + k + '\')">复制路径</button>';
+      }
     } else {
       acts = '<button onclick="procUp(\'' + k + '\',\'organize\',this)">整理成笔记</button>';
       if(u.path){
-        var enc = u.path.split('/').map(encodeURIComponent).join('/');
-        acts += ' <a class="exp" href="/api/asset/' + enc + '" target="_blank" rel="noopener noreferrer">原文件</a>';
+        var enc2 = u.path.split('/').map(encodeURIComponent).join('/');
+        acts += ' <a class="exp" href="/api/asset/' + enc2 + '" target="_blank" rel="noopener noreferrer">原文件</a>'
+              + ' <a class="exp" href="/api/asset/' + enc2 + '?download=1">下载</a>';
       }
     }
+    var sub = u.kind === 'image' ? '图片 · 已存图库'
+            : (u.kind === 'html' ? '网页 · 原样保存（不提取文字）' : '文件');
     return '<div class="upitem">' + thumb + '<div class="nm">' + escapeHtml(u.name) + '</div>' +
-      '<div class="mut" style="font-size:12px">' + (u.kind === 'image' ? '图片 · 已存图库' : '文件') + '</div>' +
+      '<div class="mut" style="font-size:12px">' + sub + '</div>' +
       '<div class="acts">' + acts + '</div>' +
       (u.res ? '<div class="res">' + escapeHtml(u.res) + '</div>' : '') +
       '</div>';
@@ -483,7 +494,9 @@ window.onfile = function(){
 window.uploadOne = function(f){
   if(f.size > 8*1024*1024){ alert('「' + f.name + '」超过 8MB，已跳过'); return; }
   var key = Date.now() + '-' + Math.random().toString(36).slice(2, 6);
-  window.uploads[key] = {name: f.name, kind: /^image\//.test(f.type) ? 'image' : 'file', res: '上传中...'};
+  var isImg = /^image\//.test(f.type);
+  var isHtml = /\.html?$/i.test(f.name);
+  window.uploads[key] = {name: f.name, kind: (isImg ? 'image' : (isHtml ? 'html' : 'file')), res: '上传中...'};
   renderUploads();
   var rd = new FileReader();
   rd.onload = function(){
@@ -491,13 +504,32 @@ window.uploadOne = function(f){
       body: JSON.stringify({name: f.name, data: rd.result})})
       .then(function(d){
         var u = window.uploads[key];
-        u.path = d.path; u.kind = d.kind; u.preview = u.kind === 'image' ? rd.result : null;
-        u.res = '';
+        u.path = d.path; u.kind = (d.kind === 'image' ? 'image' : (isHtml ? 'html' : 'file'));
+        u.preview = u.kind === 'image' ? rd.result : null;
+        // HTML 上传即原样保存，不需要再点任何按钮
+        u.res = (u.kind === 'html') ? '✅ 已原样保存，可直接下载或复制路径转发' : '';
         renderUploads();
       })
       .catch(function(){ window.uploads[key].res = '上传失败，请重试'; renderUploads(); });
   };
   rd.readAsDataURL(f);
+};
+// 复制附件在库内的相对路径（粘贴到 Obsidian 里做链接，或去文件夹里找原文件）
+window.copyAssetPath = function(key){
+  var u = window.uploads[key];
+  if(!u || !u.path){ return; }
+  var txt = u.path;
+  var done = function(){ u.res = '已复制路径：' + txt; renderUploads(); };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(done).catch(function(){ fallbackCopy(txt, done); });
+  } else { fallbackCopy(txt, done); }
+};
+window.fallbackCopy = function(txt, done){
+  var ta = document.createElement('textarea');
+  ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); done(); } catch(e) { alert('复制失败，路径是：' + txt); }
+  document.body.removeChild(ta);
 };
 window.procUp = function(key, action, btn){
   var u = window.uploads[key];
@@ -511,6 +543,8 @@ window.procUp = function(key, action, btn){
       if(action === 'ocr'){
         u.res = d.text ? ('识别结果：\n' + d.text + '\n\n✅ 已存为笔记「' + d.category + '」，可在搜索里查看') :
                (d.msg || '未识别到文字');
+      } else if(d.action === 'save'){
+        u.res = d.msg || '已原样保存';
       } else if(d.dedup){
         u.res = 'ℹ️ 这份内容之前已整理过（同一份只整理一次），在「' + d.category +
                 '」：' + escapeHtml(d.note || '') + '\n想再存一份就先删掉那份，或改一下文件内容。';
@@ -673,7 +707,7 @@ window.adoptNote = function(path){
   api('/api/task/adopt', {method:'POST', headers:{'Content-Type':'application/json'},
     body:JSON.stringify({path: path})})
     .then(function(d){
-      tkMsg(d.ok ? '已转成任务，原笔记移到 01-Projects/_index/_已收纳/（内容保留为第 1 步）'
+      tkMsg(d.ok ? '已转成任务，原笔记移到 01-Projects-任务/_index/_已收纳/（内容保留为第 1 步）'
                  : (d.err || '转换失败'), !d.ok);
       loadTasks(); loadCtx();
     })
@@ -742,7 +776,7 @@ window.runDigest = function(btn){
       if(d.err){ tkMsg('归纳失败：' + d.err, true); return; }
       var n = (d.done || []).length;
       var msg = n
-        ? ('本次归纳 ' + n + ' 个，产出在 05-Skills/（草稿模式则在 _待审/，确认后挪进正式目录）')
+        ? ('本次归纳 ' + n + ' 个，产出在 05-Skills-技能/（草稿模式则在 _待审/，确认后挪进正式目录）')
         : ('没有新内容需要归纳（已跳过归纳过的 ' + (d.skipped || 0) + ' 个）');
       tkMsg(msg, false);
       loadTasks();
@@ -1220,8 +1254,23 @@ window.onSwitchKey = function(e){
     if(on && on.scrollIntoView){ on.scrollIntoView({block:'nearest'}); }
   } else if(e.key === 'Enter'){
     e.preventDefault();
-    if(window.swIndex >= 0){ pickSwitch(window.swIndex); }
-    else if(window.swCands.length){ pickSwitch(0); }
+    // 已经用 ↑↓ 高亮过 → 直接选它
+    if(window.swIndex >= 0){ pickSwitch(window.swIndex); return; }
+    // 名字完全对上 → 意图明确，直接选（"提示词" 不该选中 "ai提示词"）
+    var q = (document.getElementById('swInput').value || '').trim().toLowerCase();
+    var exact = -1;
+    window.swCands.forEach(function(t, i){
+      if(String(t.name || '').toLowerCase() === q){ exact = i; }
+    });
+    if(exact >= 0){ pickSwitch(exact); return; }
+    if(window.swCands.length === 1){ pickSwitch(0); return; }
+    if(window.swCands.length > 1){
+      // 多个相近任务（如「ai提示词」和「提示词」）绝不能盲选第一个，
+      // 先高亮一条让用户确认，再按一次回车才切过去
+      window.swIndex = 0;
+      renderSwitchList();
+      report('有 ' + window.swCands.length + ' 个相近任务，请点选一条（或再按回车选高亮项）', true);
+    }
   } else if(e.key === 'Escape'){
     hideSwitchList(); document.getElementById('swInput').blur();
   }
@@ -1246,7 +1295,9 @@ window.leave = function(){
 };
 window.loadCtx = function(){
   api('/api/ctx').then(function(d){
-    document.getElementById('ctx').textContent = d.active ? ('当前项目：' + d.active) : '未在进行项目';
+    // 带上级路径：库里有多个「提示词」类项目时，光看名字分不清记到哪
+    var label = d.label || (d.parent ? (d.parent + ' / ' + d.active) : d.active);
+    document.getElementById('ctx').textContent = d.active ? ('当前项目：' + label) : '未在进行项目';
     document.getElementById('leaveBtn').style.display = d.active ? 'inline-block' : 'none';
   });
 };
