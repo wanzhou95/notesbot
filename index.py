@@ -14,7 +14,7 @@ from config import user_dir
 
 INDEX_REL = "_index/index.md"
 LOG_REL = "_index/log.md"
-SCAN_DIRS = ("05-Skills", "06-Wiki", "02-Areas")
+SCAN_DIRS = ("05-Skills-技能", "06-Wiki-定义", "02-Areas-知识")
 DRAFT_DIR = "_待审"
 
 

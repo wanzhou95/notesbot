@@ -40,7 +40,7 @@ DECIDE_PROMPT = """你在帮用户回答一个基于他自己知识库的问题�
 
 - action=answer：资料已经够回答，或继续找也不会有结果。默认优先这一项。
 - action=search：换个关键词再检索一次，arg 填新的检索词（别和已试记录重复）。
-- action=read_note：读某个笔记全文，arg 填资料里出现过的相对路径（如 05-Skills/xxx.md）。
+- action=read_note：读某个笔记全文，arg 填资料里出现过的相对路径（如 05-Skills-技能/xxx.md）。
 - action=task_progress：查某个任务的实时进度，arg 填任务名。
 
 规则：不要为了找而找；资料为空时优先 search；arg 必须简短具体；
@@ -167,7 +167,7 @@ def tool_task_progress(user, arg):
         if not brief:
             return "", [], "任务无摘要"
         return ("任务进度【%s】：\n%s" % (slug, brief))[:MAX_BLOCK], \
-               ["01-Projects/" + slug], ""
+               ["01-Projects-任务/" + slug], ""
     except Exception as e:
         return "", [], str(e)[:100]
 

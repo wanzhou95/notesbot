@@ -7,7 +7,7 @@
     其它链接 ──→ yt-dlp ──→ 同上
     本地文件 ──→ 直接切片 → GLM-ASR
 
-    字幕 + 速览 → 03-Resources/视频字幕/<标题>.md
+    字幕 + 速览 → 03-Resources-资源/视频字幕/<标题>.md
 
 四条踩过的坑（别再改回去）
 --------------------------
@@ -24,7 +24,7 @@
 --------
 MODEL_ASR        语音识别模型（默认 glm-asr-2512）
 VIDEO_MAX_MIN    单个视频最长几分钟（默认 180，超了直接拒，避免烧钱）
-VIDEO_DIR        视频笔记目录（默认 03-Resources/视频字幕）
+VIDEO_DIR        视频笔记目录（默认 03-Resources-资源/视频字幕）
 BILI_COOKIE      可选，B 站登录 Cookie（如 `SESSDATA=xxx`），能解锁字幕/更高音质
 YTDLP_COOKIES    可选，cookies.txt 路径，给抖音等需要登录的平台用
 """
@@ -49,7 +49,7 @@ from llm import LLMRouter
 
 llm = LLMRouter()
 
-VIDEO_DIR = ENV.get("VIDEO_DIR", "03-Resources/视频字幕").strip("/")
+VIDEO_DIR = ENV.get("VIDEO_DIR", "03-Resources-资源/视频字幕").strip("/")
 WORK_ROOT = DATA_DIR / "video_work"
 MAX_MINUTES = int(ENV.get("VIDEO_MAX_MIN", "180") or 180)
 ASR_MODEL = ENV.get("MODEL_ASR", "glm-asr-2512").strip() or "glm-asr-2512"

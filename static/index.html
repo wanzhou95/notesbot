@@ -228,7 +228,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
       <div id="swList" class="sw-list" style="display:none"></div>
     </div>
     <textarea id="txt" class="inp" rows="4" placeholder="写点什么，或输入命令：开始 X / 结束 / 列表"></textarea>
-    <div class="mut" style="margin-top:6px">也可以直接说人话整理库：「在 03 下建个 AI学习 目录」「把刚才那条笔记移到 02-Areas」「把 图文信息 改名成 图文资料」</div>
+    <div class="mut" style="margin-top:6px">也可以直接说人话整理库：「在 03 下建个 AI学习 目录」「把刚才那条笔记移到 02-Areas-知识」「把 图文信息 改名成 图文资料」</div>
     <div class="row" style="margin-top:8px"><button class="btn" onclick="send()">发送</button><button class="btn ghost" onclick="pickFile()">📎 上传</button></div>
     <input type="file" id="file" multiple accept="image/*,.txt,.md,.docx,.csv,.json,.log,.yaml,.html" style="display:none">
     <div id="uploads" style="margin-top:8px"></div>
@@ -253,7 +253,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <div id="tkmsg" style="display:none" class="msg"></div>
   </div>
   <div class="card" id="orphanCard" style="display:none">
-    <div class="mut" style="margin-bottom:8px">未纳入任务的笔记（散落在 01-Projects 根目录）</div>
+    <div class="mut" style="margin-bottom:8px">未纳入任务的笔记（散落在 01-Projects-任务 根目录）</div>
     <div id="orphanList"></div>
   </div>
   <div class="card">
@@ -707,7 +707,7 @@ window.adoptNote = function(path){
   api('/api/task/adopt', {method:'POST', headers:{'Content-Type':'application/json'},
     body:JSON.stringify({path: path})})
     .then(function(d){
-      tkMsg(d.ok ? '已转成任务，原笔记移到 01-Projects/_index/_已收纳/（内容保留为第 1 步）'
+      tkMsg(d.ok ? '已转成任务，原笔记移到 01-Projects-任务/_index/_已收纳/（内容保留为第 1 步）'
                  : (d.err || '转换失败'), !d.ok);
       loadTasks(); loadCtx();
     })
@@ -776,7 +776,7 @@ window.runDigest = function(btn){
       if(d.err){ tkMsg('归纳失败：' + d.err, true); return; }
       var n = (d.done || []).length;
       var msg = n
-        ? ('本次归纳 ' + n + ' 个，产出在 05-Skills/（草稿模式则在 _待审/，确认后挪进正式目录）')
+        ? ('本次归纳 ' + n + ' 个，产出在 05-Skills-技能/（草稿模式则在 _待审/，确认后挪进正式目录）')
         : ('没有新内容需要归纳（已跳过归纳过的 ' + (d.skipped || 0) + ' 个）');
       tkMsg(msg, false);
       loadTasks();

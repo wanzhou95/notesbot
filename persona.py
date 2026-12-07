@@ -22,7 +22,7 @@ import time
 
 from config import ENV, DATA_DIR, user_dir
 
-VIDEO_DIR = ENV.get("VIDEO_DIR", "03-Resources/视频字幕").strip("/")
+VIDEO_DIR = ENV.get("VIDEO_DIR", "03-Resources-资源/视频字幕").strip("/")
 DEFAULT_DB = DATA_DIR / "vec_persona.db"
 
 CARD_MAX = 700          # 卡片正文上限

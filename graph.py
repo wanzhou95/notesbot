@@ -488,7 +488,7 @@ def node_command(state: S) -> S:
     if cmd == "skilllist":
         items = skills.list_cards(user)
         if not items:
-            return {**state, "reply": "05-Skills 还是空的。任务「结束」后发「沉淀 技能名」就能生成技能卡。"}
+            return {**state, "reply": "05-Skills-技能 还是空的。任务「结束」后发「沉淀 技能名」就能生成技能卡。"}
         lines = ["技能卡 / 知识页共 %d 张：" % len(items)]
         for c in items[:15]:
             tag = "技能卡" if c["kind"] == "skill" else "知识页"

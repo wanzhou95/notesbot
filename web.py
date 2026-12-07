@@ -701,7 +701,7 @@ def api_tasks(request: Request):
 
 @app.post("/api/task/adopt")
 def api_task_adopt(request: Request, body: dict):
-    """把 01-Projects 根目录的散笔记转成一个正式任务。"""
+    """把 01-Projects-任务 根目录的散笔记转成一个正式任务。"""
     u = require(request)
     import tasks
     filename = (body.get("path") or "").strip()
@@ -1102,7 +1102,7 @@ def ask(request: Request, body: dict):
 
 @app.post("/api/save-page")
 def api_save_page(request: Request, body: dict):
-    """把一次问答存成知识页草稿（06-Wiki/_待审/），带来源可回溯。"""
+    """把一次问答存成知识页草稿（06-Wiki-定义/_待审/），带来源可回溯。"""
     u = require(request)
     q = (body.get("question") or "").strip()
     ans = (body.get("answer") or "").strip()

@@ -2,7 +2,7 @@
 
 闭环
 ----
-1. digest 把草稿写进 05-Skills/_待审/ 或 06-Wiki/_待审/
+1. digest 把草稿写进 05-Skills-技能/_待审/ 或 06-Wiki-定义/_待审/
 2. 你审核：通过 / 否定 / 修改意见（网页「待审」区或聊天命令）
 3. 每次审核都写进 _index/归纳反馈.md：
    - 「你的原话」原样留着（可回溯）
@@ -46,7 +46,7 @@ def get_llm():
 
 FEEDBACK_REL = "_index/归纳反馈.md"
 DRAFT_DIR = "_待审"
-CARD_DIRS = ("05-Skills", "06-Wiki")
+CARD_DIRS = ("05-Skills-技能", "06-Wiki-定义")
 
 # 反馈类型
 APPROVE = "赞同"
