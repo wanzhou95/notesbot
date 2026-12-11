@@ -87,6 +87,10 @@ def skip_file(rel_path):
         return True
     if any(p in SKIP_DIR_NAMES for p in parts):
         return True
+    # 小说正文（08-小说创作/<书>/chapters/）不进向量库：动辄百万字，又贵又把检索结果冲淡。
+    # 设定卡（人物/势力/地点/物品/剧情/大纲）仍在检索范围，写章节时按需召回。
+    if parts and parts[0] == "08-小说创作" and "chapters" in parts:
+        return True
     # 以 _ 开头的目录（_assets / _待审 等）一律不索引
     return any(p.startswith("_") for p in parts[:-1])
 

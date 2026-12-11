@@ -48,7 +48,20 @@ CMD_PATTERNS = [
     ("list", re.compile(r"^\s*(列表|项目列表|任务列表|有哪些项目|有哪些任务)\s*$")),
     ("current", re.compile(r"^\s*(当前|现在在做什么|当前任务)\s*$")),
     ("leave", re.compile(r"^\s*(离开|暂停|暂离|退出|先不记了|先不记)\s*$")),
+    # 日志：放在 note 之前，避免「记」这类宽前缀抢走（日志命令前缀更具体，先匹配）。
+    ("jiluadd", re.compile(r"^\s*(?:今天|今日)\s*(?:做了|干了|做了啥|记录)\s*[:：]?\s*(?P<arg>.+)$")),
+    ("jiluadd", re.compile(r"^\s*(?:日志|日记)\s*[:：]\s*(?P<arg>.+)$")),
+    ("jilushow", re.compile(r"^\s*(?:今天日志|今日日志|看日志|日志列表|日记列表|今天做了什么|今天做了啥)\s*$")),
+    ("jiluweek", re.compile(r"^\s*(?:这周|本周|近一周)\s*(?:做了啥|做了什么|总结|日志|回顾)\s*$")),
+    ("jilusum", re.compile(r"^\s*(?:周报|月报|生成周报|生成月报)\s*$")),
+    ("jiluskill", re.compile(r"^\s*(?:把.*日志.*做成(?:技能|教程)|日志做成(?:技能|教程)|日志做(?:技能|教程))\s*$")),
     ("note", re.compile(r"^\s*(记笔记|记下|记录|记)\s*[:：]?\s*(.+)$")),
+    # 小说创作命令：先于 note/qa 匹配，避免「写第15章」被当普通笔记
+    ("novelbook", re.compile(r"^\s*(?:新建书|新建小说|开本书|开新书|开书|建本书|建书)\s*[:：]?\s*(.+)$")),
+    ("novelchapter", re.compile(r"^\s*(?:续写|接着写|写第?\s*\d+\s*[卷章]|写章节|开写)\s*[:：]?\s*(.*)$")),
+    ("novelcard", re.compile(r"^\s*(?:创建人物|创建角色|新建人物|新建角色|创建势力|创建地点|创建物品|创建剧情|加人物|加角色)\s*[:：]?\s*(.+)$")),
+    ("novelrecover", re.compile(r"^\s*(?:回收伏笔|埋掉伏笔|闭合伏笔)\s*[:：]?\s*(.+)$")),
+    ("novelforeshadow", re.compile(r"^\s*(?:伏笔列表|未回收伏笔|有哪些伏笔|看伏笔)\s*$")),
     ("export", re.compile(r"^\s*(导出)\s*(.*)$")),
     ("linkpick", re.compile(r"^\s*(挂|挂上)\s*([0-9０-９,，、\s]+)\s*$")),
     ("saveqa", re.compile(r"^\s*(存为页|存这条|存为知识页|保存答案|存成页)\s*[:：]?\s*(.*)$")),
@@ -252,6 +265,65 @@ def node_command(state: S) -> S:
     user, cmd, arg = state["user"], state["cmd"], state["arg"]
     st = storage.load_state(user)
 
+    # ---- 小说创作（novel）----
+    if cmd.startswith("novel"):
+        import novel
+        book = novel.current_book(user)
+        if not book:
+            # 没选书时，多数小说命令都要先有书；novelbook 本身会创建
+            if cmd != "novelbook":
+                return {**state, "reply": "还没选书。先发「新建书 书名」新建一本书，或去网页「写小说」页选一本。"}
+
+        if cmd == "novelbook":
+            name = (arg or "").strip()
+            if not name:
+                return {**state, "reply": "要说书名，例如「新建书 斗破苍穹」。"}
+            slug, err = novel.create_book(user, name)
+            if err:
+                return {**state, "reply": err}
+            novel.switch_book(user, slug)
+            return {**state, "reply": "已新建《%s》并切到这本书。发「创建人物 名字」建人物，发「续写 章节要求」写正文。" % name}
+
+        if cmd == "novelcard":
+            name = (arg or "").strip()
+            if not name:
+                return {**state, "reply": "要说创建谁，例如「创建人物 林凡」。"}
+            kind = "character"
+            rel, err = novel.create_card(user, book, kind, {"title": name})
+            if err:
+                return {**state, "reply": err}
+            return {**state, "reply": "已创建人物《%s》。想补设定，发「创建人物 名字」是新建；去网页「写小说」页可编辑完整字段（阵营/欲望/实力等）。" % name}
+
+        if cmd == "novelchapter":
+            inst = (arg or "").strip()
+            chs = novel.list_chapters(user, book)
+            if not chs:
+                return {**state, "reply": "这本书还没有章节。去网页「写小说」页新建章节，或告诉我章标题，我先记下。"}
+            # 用最后一章（按卷+序排）
+            last = chs[-1]
+            out, err = novel.write_chapter(user, book, last["volume"], last["order"], inst)
+            if err:
+                return {**state, "reply": err}
+            return {**state, "reply": "已续写第%d卷%d章《%s》。去网页「写小说」页看全文并保存确认。" % (
+                last["volume"], last["order"], last["title"])}
+
+        if cmd == "novelrecover":
+            name = (arg or "").strip()
+            if not name:
+                return {**state, "reply": "要说回收哪个伏笔，例如「回收伏笔 家族灭门真相」。"}
+            msg, err = novel.set_foreshadow(user, book, name, closed=True)
+            if err:
+                return {**state, "reply": err}
+            return {**state, "reply": msg}
+
+        if cmd == "novelforeshadow":
+            fs = novel.list_foreshadows(user, book, status="open")
+            if not fs:
+                return {**state, "reply": "没有未回收的伏笔。发「创建剧情 名字」建剧情卡，kind 选 foreshadow。"}
+            lines = ["未回收的伏笔："]
+            lines += ["- %s" % f["title"] for f in fs]
+            return {**state, "reply": "\n".join(lines)}
+
     if cmd == "linkpick":
         rec = _RECENT_LINK.get(user)
         if not rec or not rec.get("cands"):
@@ -276,6 +348,73 @@ def node_command(state: S) -> S:
         title = arg.strip()
         path = digest.save_qa_page(user, qa["question"], qa["answer"], qa["sources"], title)
         return {**state, "reply": "已存为知识页草稿：%s\n去「技能」页待审区「通过」后转正进检索。" % path.name}
+
+    # ---- 每日日志（jilu）----
+    if cmd == "jiluadd":
+        import jilu
+        text = (arg or "").strip()
+        if not text:
+            return {**state, "reply": "要说记了什么，例如「今天做了 改完 list_notes 过滤」。"}
+        res = jilu.add_entry(user, text)
+        if not res.get("ok"):
+            return {**state, "reply": res.get("msg", "写入失败")}
+        task_txt = ("（挂任务：%s）" % res["task"]) if res.get("task") else ""
+        return {**state, "reply": "已记入 %s 的日志%s。发「今天日志」查看。" % (res["date"], task_txt)}
+
+    if cmd == "jilushow":
+        import jilu
+        tv = jilu.today_view(user)
+        lines = ["%s %s 的日志：" % (tv["date"], tv["weekday"])]
+        if tv["entries"]:
+            lines += ["- %s %s" % (e["time"], e["text"]) for e in tv["entries"]]
+        else:
+            lines.append("（今天还没记，发「今天做了 XXX」记一条）")
+        if tv["steps"]:
+            lines.append("")
+            lines.append("步骤：")
+            lines += ["- [%s] %d. %s" % ("x" if s["done"] else " ", s["n"], s["text"]) for s in tv["steps"]]
+        if tv["blocks"].get("卡住"):
+            lines.append("")
+            lines.append("卡住：")
+            lines += tv["blocks"]["卡住"]
+        return {**state, "reply": "\n".join(lines)}
+
+    if cmd == "jiluweek":
+        import jilu
+        pg = jilu.progress(user, days=7)
+        lines = ["近 7 天日志："]
+        if not pg["days"]:
+            lines.append("（还没有记录）")
+        else:
+            lines += ["%s %s：%d 条" % (d["date"], d["weekday"], d["count"]) for d in pg["days"]]
+        return {**state, "reply": "\n".join(lines)}
+
+    if cmd == "jilusum":
+        import jilu
+        from datetime import date as _date, timedelta
+        today = _date.today()
+        if arg == "月报" or "月" in arg:
+            start = today.replace(day=1)
+            end = today
+            mode = "monthly"
+        else:
+            start = today - timedelta(days=today.weekday())
+            end = today
+            mode = "weekly"
+        res = jilu.summarize(user, start, end, mode=mode)
+        if not res.get("ok"):
+            return {**state, "reply": res.get("msg", "生成失败")}
+        return {**state, "reply": "已生成：%s\n%s" % (res.get("title", ""), res.get("path", ""))}
+
+    if cmd == "jiluskill":
+        import jilu
+        from datetime import date as _date, timedelta
+        today = _date.today()
+        start = today - timedelta(days=today.weekday())
+        res = jilu.summarize(user, start, today, mode="skill")
+        if not res.get("ok"):
+            return {**state, "reply": res.get("msg", "生成失败")}
+        return {**state, "reply": "已生成技能卡草稿：%s\n去「技能」页待审区「通过」后转正。" % res.get("path", "")}
 
     if cmd == "start":
         name, parent = _split_parent(arg)

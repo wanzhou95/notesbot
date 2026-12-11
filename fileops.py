@@ -59,7 +59,9 @@ def looks_like_op(text):
 
 
 # ---- 允许写入的顶层分类（01-Projects-任务 是任务体系专用，禁止自然语言乱动）----
-ALLOWED_TOP = set(CATEGORIES) - {"01-Projects-任务"}
+# 07-Daily-日志 同理：只由 jilu.py 按天维护，不让模型建/移/改名进去
+# 08-小说创作 同理：只由 novel.py 按书维护，不让模型建/移/改名进去
+ALLOWED_TOP = set(CATEGORIES) - {"01-Projects-任务", "07-Daily-日志", "08-小说创作"}
 FORBIDDEN_PARTS = {"_index", "_assets", ".obsidian", ".git", ".stversions", ".trash",
                    ".sync", "_待审", "node_modules"}
 # 目录下允许操作的顶层白名单提示，给模型当参考
