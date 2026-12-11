@@ -29,6 +29,7 @@ from config import user_dir
 JILU_DIR = "07-Daily-日志"        # 与 config.CATEGORIES 对齐；改名前先改 config
 SUMMARY_DIR = "_汇总"
 DRAFT_DIR = "_待审"
+TODO_FILE = "_待办.md"            # 跨天持久的待办清单（不绑日期，独立于当日文件）
 MAX_TEXT = 4000
 MAX_TAGS = 12
 MAX_TOOLS = 12
@@ -45,6 +46,19 @@ TOOL_FIELD_RE = re.compile(r"\[tool::([^\]]*)\]")
 TAG_RE = re.compile(r"(?<!\S)#([\w\u4e00-\u9fff/]+)")
 HEADING_RE = re.compile(r"^##\s*(\S.*)$")
 STEP_COUNT_RE = re.compile(r"(?m)^\s*-\s*\[[ xX]\]\s*\d+\.")
+# 待办行：- [ ] 文本 [due::2026-12-20] [task::任务名] #标签
+TODO_LINE_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s+(.*)$")
+DUE_FIELD_RE = re.compile(r"\[due::([^\]]*)\]")
+
+TODO_BODY = """# 待办清单
+
+> 跨天的待办，不绑日期。做完勾掉，不会自动消失；想清掉就在页面上删。
+> 这里写「后面要做什么」；当日日志写「今天做了什么」。
+
+## 待办
+
+## 已完成
+"""
 
 DAY_TMPL = """# %(date)s %(weekday)s
 
@@ -691,3 +705,247 @@ def week_range(d=None):
     """本周一 ~ 今天。"""
     d = _as_date(d)
     return d - timedelta(days=d.weekday()), d
+
+
+# ---------------- 待办清单（跨天持久） ----------------
+#
+# 与「## 明天」区块的区别：那个写在当日文件里，明天开新文件就看不到了；
+# 这里是 `07-Daily-日志/_待办.md` 一个文件，跨天累积，不绑日期。
+# 与任务系统的区别：任务有目录/状态/攻略/归纳，这里只是轻量清单。
+
+TODO_SECTION = "待办"
+DONE_SECTION = "已完成"
+
+
+def todo_path(user):
+    """`07-Daily-日志/_待办.md`（只算路径）。"""
+    return user_dir(user) / JILU_DIR / TODO_FILE
+
+
+def ensure_todo(user):
+    """待办文件不存在就建。"""
+    p = todo_path(user)
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fm = "title: 待办清单\ntype: todo\nupdated: %s" % _now_str()
+        tasks._write_raw(p, fm, "\n" + TODO_BODY)
+        _reindex(user, p)
+    return p
+
+
+def _parse_todo_line(line):
+    """`- [ ] 文本 [due::日期] [task::任务] #标签` → dict；非待办行返回 None。"""
+    m = TODO_LINE_RE.match(line)
+    if not m:
+        return None
+    raw = m.group(2)
+    done = m.group(1).lower() == "x"
+    dm = DUE_FIELD_RE.search(raw)
+    due = (dm.group(1).strip() if dm else "")
+    tm = TASK_FIELD_RE.search(raw)
+    task = (tm.group(1).strip() if tm else "")
+    tags = TAG_RE.findall(raw)
+    text = DUE_FIELD_RE.sub("", raw)
+    text = TASK_FIELD_RE.sub("", text)
+    text = TAG_RE.sub("", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return {"text": text, "done": done, "due": due, "task": task, "tags": tags}
+
+
+def _render_todo_line(item):
+    s = "- [%s] %s" % ("x" if item.get("done") else " ", item["text"])
+    if item.get("due"):
+        s += " [due::%s]" % item["due"]
+    if item.get("task"):
+        s += " [task::%s]" % item["task"]
+    for t in (item.get("tags") or []):
+        if not t.startswith("#"):
+            t = "#" + t
+        if t not in s:
+            s += " " + t
+    return s
+
+
+def read_todo(user):
+    """读待办清单 → {items:[], done:[], counts:{}}。
+
+    items = 未完成（按到期日、再按写入顺序），done = 已完成。
+    """
+    p = todo_path(user)
+    if not p.exists():
+        return {"items": [], "done": [], "counts": {"open": 0, "done": 0, "overdue": 0},
+                "rel": _rel(user, p), "exists": False}
+
+    raw, body = tasks.split_fm(p.read_text(encoding="utf-8"))
+    items, done = [], []
+    cur = None
+    for line in body.splitlines():
+        m = HEADING_RE.match(line)
+        if m:
+            cur = m.group(1).strip()
+            continue
+        if cur not in (TODO_SECTION, DONE_SECTION):
+            continue
+        it = _parse_todo_line(line)
+        if not it:
+            continue
+        (done if (it["done"] or cur == DONE_SECTION) else items).append(it)
+
+    today = _date.today().isoformat()
+    overdue = sum(1 for x in items if x.get("due") and x["due"] < today)
+    # 排序：有到期日的按日期靠前，没到期的按原顺序在后
+    items.sort(key=lambda x: (x["due"] or "9999-99-99"))
+    return {"items": items, "done": done,
+            "counts": {"open": len(items), "done": len(done), "overdue": overdue},
+            "rel": _rel(user, p), "exists": True}
+
+
+def add_todo(user, text, due="", task=None, tags=None):
+    """加一条待办。due 可空（不绑日期）。"""
+    text = _clean_text(text)
+    if not text:
+        return {"ok": False, "msg": "待办内容不能为空"}
+    tags = _clean_words(tags, MAX_TAGS)
+    if task is None:
+        task = guess_task(user, text)
+    elif str(task).strip() == "":
+        task = ""
+    else:
+        task = _clean_words([task], 1)[0]
+
+    due = (due or "").strip()
+    if due:
+        try:
+            due = _as_date(due, strict=True).isoformat()
+        except ValueError:
+            return {"ok": False, "msg": "到期日格式应为 YYYY-MM-DD"}
+
+    p = ensure_todo(user)
+    item = {"text": text, "done": False, "due": due, "task": task, "tags": tags}
+    raw, body = tasks.split_fm(p.read_text(encoding="utf-8"))
+    body = tasks._insert_under(body, TODO_SECTION, _render_todo_line(item))
+    raw = tasks._fm_set(raw, "updated", _now_str())
+    tasks._write_raw(p, raw, body)
+    _reindex(user, p)
+    return {"ok": True, "item": item, "rel": _rel(user, p)}
+
+
+def _rebuild_todo_body(body, open_now, done_now):
+    """重写待办文件正文：两个区块整段重建，保持区块间空行整洁。"""
+    out, cur_sec = [], None
+    for line in body.splitlines():
+        m = HEADING_RE.match(line)
+        if m:
+            cur_sec = m.group(1).strip()
+            if out and out[-1].strip():
+                out.append("")
+            out.append(line)
+            if cur_sec == TODO_SECTION:
+                out.append("")
+                out.extend(_render_todo_line(x) for x in open_now)
+            elif cur_sec == DONE_SECTION:
+                out.append("")
+                out.extend(_render_todo_line(x) for x in done_now)
+            continue
+        if cur_sec in (TODO_SECTION, DONE_SECTION):
+            continue          # 旧内容丢掉（已重建）
+        out.append(line)
+    while out and not out[-1].strip():
+        out.pop()
+    return "\n".join(out) + "\n"
+
+
+def _move_todo(user, index, done, from_done=False):
+    """在「待办」「已完成」两区间移动一条。
+
+    done=True  : 待办区第 index 条 → 已完成区
+    done=False : 已完成区第 index 条 → 待办区（from_done=True 时）
+                 from_done=False 时是「待办区第 index 条取消勾选」，实际无变化（已在待办区）
+    """
+    cur = read_todo(user)
+    open_now = [dict(x) for x in cur["items"]]
+    done_now = [dict(x) for x in cur["done"]]
+
+    if done:
+        if index < 0 or index >= len(open_now):
+            return {"ok": False, "msg": "没有第 %d 条待办" % (index + 1)}
+        target = dict(open_now[index])
+        target["done"] = True
+        open_now.pop(index)
+        done_now.insert(0, target)
+    else:
+        pool = done_now if from_done else open_now
+        if index < 0 or index >= len(pool):
+            return {"ok": False, "msg": "没有第 %d 条" % (index + 1)}
+        if from_done:
+            target = dict(done_now[index])
+            target["done"] = False
+            done_now.pop(index)
+            open_now.insert(0, target)
+        else:
+            # 已在待办区，取消勾选即保持原样（幂等）
+            target = dict(open_now[index])
+
+    p = todo_path(user)
+    raw, body = tasks.split_fm(p.read_text(encoding="utf-8"))
+    raw = tasks._fm_set(raw, "updated", _now_str())
+    tasks._write_raw(p, raw, _rebuild_todo_body(body, open_now, done_now))
+    _reindex(user, p)
+    return {"ok": True, "item": target}
+
+
+def set_todo_done(user, index, done=True, from_done=False):
+    """勾掉待办区第 index 条（done=True），或把已完成区第 index 条恢复（done=False, from_done=True）。"""
+    return _move_todo(user, index, done, from_done=from_done)
+
+
+def delete_todo(user, index, done=False):
+    """删一条待办（默认从「待办」区删，done=True 从「已完成」删）。"""
+    cur = read_todo(user)
+    pool = cur["done"] if done else cur["items"]
+    if index < 0 or index >= len(pool):
+        return {"ok": False, "msg": "没有第 %d 条" % (index + 1)}
+    gone = pool[index]
+
+    # 备份整篇到 .trash
+    try:
+        p = todo_path(user)
+        trash = user_dir(user) / ".trash"
+        trash.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        (trash / ("%s.before-del-%s.md" % (p.stem, stamp))).write_text(
+            p.read_text(encoding="utf-8"), encoding="utf-8")
+    except Exception:
+        pass
+
+    open_now = [dict(x) for x in cur["items"]]
+    done_now = [dict(x) for x in cur["done"]]
+    if done:
+        done_now = [x for i, x in enumerate(done_now) if i != index]
+    else:
+        open_now = [x for i, x in enumerate(open_now) if i != index]
+
+    p = todo_path(user)
+    raw, body = tasks.split_fm(p.read_text(encoding="utf-8"))
+    raw = tasks._fm_set(raw, "updated", _now_str())
+    tasks._write_raw(p, raw, _rebuild_todo_body(body, open_now, done_now))
+    _reindex(user, p)
+    return {"ok": True, "removed": gone}
+
+
+def todo_brief(user, limit=5):
+    """给聊天/摘要用的一句话概览。"""
+    cur = read_todo(user)
+    items = cur["items"]
+    if not items:
+        return "待办清单是空的。"
+    lines = ["待办 %d 条：" % len(items)]
+    today = _date.today().isoformat()
+    for x in items[:limit]:
+        mark = ""
+        if x.get("due"):
+            mark = ("  ⏰%s%s" % (x["due"], "（已过期）" if x["due"] < today else ""))
+        lines.append("• %s%s" % (x["text"], mark))
+    if len(items) > limit:
+        lines.append("…还有 %d 条，去日志页「待办」看。" % (len(items) - limit))
+    return "\n".join(lines)

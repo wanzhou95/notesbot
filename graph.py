@@ -16,6 +16,12 @@ from llm import LLMRouter
 llm = LLMRouter()
 
 CMD_PATTERNS = [
+    # 日志待办清单必须排在 "todo"（建任务）之前：否则「待办清单」会被当成
+    # 「待办」+ 任务名「清单」，直接建出一个任务。同理「待办完成 N」。
+    ("todoadd", re.compile(r"^\s*(?:后面要?做|之后要?做|待办清单加|加个待办事项|记个待办)\s*[:：]?\s*(?P<arg>.+)$")),
+    ("todoadd", re.compile(r"^\s*(?:待办清单)\s*[:：]\s*(?P<arg>.+)$")),
+    ("todolist", re.compile(r"^\s*(?:待办清单|看看待办|待办列表|我的待办)\s*$")),
+    ("tododone", re.compile(r"^\s*(?:待办完成|完成待办)\s*第?\s*(\d+)\s*$")),
     ("start", re.compile(r"^\s*(开始|新建项目|开一个|开工)\s*(.+)$")),
     ("switch", re.compile(r"^\s*(切到|切换到|切换)\s*(.+)$")),
     ("todo", re.compile(r"^\s*(想做|待办|加个待办|加入待办|计划做)\s*[:：]?\s*(.+)$")),
@@ -415,6 +421,34 @@ def node_command(state: S) -> S:
         if not res.get("ok"):
             return {**state, "reply": res.get("msg", "生成失败")}
         return {**state, "reply": "已生成技能卡草稿：%s\n去「技能」页待审区「通过」后转正。" % res.get("path", "")}
+
+    # ---- 日志里的跨天待办 ----
+    if cmd == "todoadd":
+        import jilu
+        text = (arg or "").strip()
+        if not text:
+            return {**state, "reply": "要说清待办内容，例如「后面要做 补 README」。"}
+        res = jilu.add_todo(user, text)
+        if not res.get("ok"):
+            return {**state, "reply": res.get("msg", "写入失败")}
+        it = res.get("item") or {}
+        tail = ("（挂任务：%s）" % it["task"]) if it.get("task") else ""
+        return {**state, "reply": "已加到待办清单%s。发「待办清单」查看。" % tail}
+
+    if cmd == "todolist":
+        import jilu
+        return {**state, "reply": jilu.todo_brief(user)}
+
+    if cmd == "tododone":
+        import jilu
+        nums = _parse_nums(arg)
+        if not nums:
+            return {**state, "reply": "要说清是第几条，例如「待办完成 2」。发「待办清单」看编号。"}
+        n = nums[0]
+        res = jilu.set_todo_done(user, n - 1, True)
+        if not res.get("ok"):
+            return {**state, "reply": res.get("msg", "勾选失败")}
+        return {**state, "reply": "已勾掉第 %d 条：%s" % (n, res["item"]["text"])}
 
     if cmd == "start":
         name, parent = _split_parent(arg)

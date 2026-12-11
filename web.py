@@ -1237,8 +1237,9 @@ def jilu_add(request: Request, body: dict):
 def jilu_del(request: Request, body: dict):
     u = require(request)
     d = _jilu_date(body.get("date"))
+    # index=0 不能被 `or -1` 吞掉
     try:
-        index = int(body.get("index") or -1)
+        index = int(body["index"]) if body.get("index") is not None else -1
     except Exception:
         index = -1
     return jilu.delete_entry(u, d, index)
@@ -1249,7 +1250,7 @@ def jilu_edit(request: Request, body: dict):
     u = require(request)
     d = _jilu_date(body.get("date"))
     try:
-        index = int(body.get("index") or -1)
+        index = int(body["index"]) if body.get("index") is not None else -1
     except Exception:
         index = -1
     return jilu.update_entry(u, d, index,
@@ -1279,6 +1280,47 @@ def jilu_summarize(request: Request, body: dict):
     if mode not in ("weekly", "monthly", "tutorial", "skill"):
         raise HTTPException(400, "mode 不合法")
     return jilu.summarize(u, start, end, mode=mode, title=(body.get("title") or "").strip())
+
+
+# ---- 待办清单（跨天持久，不绑日期）----
+
+@app.get("/api/jilu/todo")
+def jilu_todo_list(request: Request):
+    u = require(request)
+    return jilu.read_todo(u)
+
+
+@app.post("/api/jilu/todo/add")
+def jilu_todo_add(request: Request, body: dict):
+    u = require(request)
+    return jilu.add_todo(u,
+                         body.get("text") or "",
+                         due=body.get("due") or "",
+                         task=body.get("task"),
+                         tags=body.get("tags"))
+
+
+@app.post("/api/jilu/todo/done")
+def jilu_todo_done(request: Request, body: dict):
+    u = require(request)
+    # 注意：不能用 `body.get("index") or -1`，index=0 会被 falsy 吞成 -1
+    try:
+        index = int(body["index"]) if body.get("index") is not None else -1
+    except Exception:
+        index = -1
+    return jilu.set_todo_done(u, index,
+                              done=bool(body.get("done", True)),
+                              from_done=bool(body.get("from_done", False)))
+
+
+@app.post("/api/jilu/todo/del")
+def jilu_todo_del(request: Request, body: dict):
+    u = require(request)
+    try:
+        index = int(body["index"]) if body.get("index") is not None else -1
+    except Exception:
+        index = -1
+    return jilu.delete_todo(u, index, done=bool(body.get("from_done", False)))
 
 
 # ================= 小说创作（novel）=================

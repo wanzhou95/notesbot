@@ -53,7 +53,16 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
 .tabs2 button.on{background:var(--acc);color:#fff}
 .del{color:var(--mut-2);cursor:pointer;font-size:12px;flex:none;background:none;border:0;padding:2px}
 .del:hover{color:var(--err)}
+.badge{display:inline-block;min-width:16px;padding:0 5px;margin-left:4px;border-radius:9px;background:var(--acc);color:#fff;font-size:10px;line-height:16px;font-weight:600}
+.badge.od{background:var(--err)}
 .hidden{display:none}
+.todoitem{display:flex;align-items:flex-start;gap:9px;padding:9px 2px;border-bottom:1px solid var(--line)}
+.todoitem:last-child{border:0}
+.todoitem input[type=checkbox]{margin-top:3px;flex:none;width:16px;height:16px;cursor:pointer}
+.todoitem .tx{flex:1;font-size:14px;line-height:1.5;word-break:break-word}
+.todoitem.done .tx{color:var(--mut-2);text-decoration:line-through}
+.todoitem .due{font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:8px;padding:0 6px;flex:none;line-height:18px}
+.todoitem .due.od{color:var(--err);border-color:var(--err-line);background:var(--err-bg)}
 </style>
 </head>
 <body>
@@ -84,6 +93,7 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
 
   <div class="tabs2">
     <button id="tb-today" class="on" onclick="sw('today')">今天</button>
+    <button id="tb-todo" onclick="sw('todo')">待办<span id="todoBadge" class="badge hidden"></span></button>
     <button id="tb-progress" onclick="sw('progress')">进行中</button>
     <button id="tb-recent" onclick="sw('recent')">近7天</button>
     <button id="tb-summary" onclick="sw('summary')">AI 总结</button>
@@ -92,6 +102,36 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
   <div id="sec-today">
     <div class="card"><h2>今天的记录</h2><div id="entryList"></div></div>
     <div class="card"><h2>步骤</h2><div id="stepList"></div></div>
+  </div>
+
+  <div id="sec-todo" class="hidden">
+    <div class="card">
+      <h2>加一条待办</h2>
+      <div class="row" style="margin-bottom:8px">
+        <input id="todoText" class="inp grow" placeholder="后面想做的事（不一定是明天，回车提交）"
+               onkeydown="if(event.key==='Enter')addTodo()">
+      </div>
+      <div class="row">
+        <input id="todoDue" class="sel grow" type="date" title="到期日（可不填）">
+        <input id="todoTags" class="sel grow" placeholder="标签（可选）">
+        <button class="btn" style="width:auto" onclick="addTodo()">加上</button>
+      </div>
+      <div id="todoMsg" class="msg hidden"></div>
+      <div class="mut" style="margin-top:8px">
+        这里是跨天的待办，不绑日期；勾掉后进「已完成」，不会消失。
+        当日日志里写的是「今天做了什么」，两回事。
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>待办 <span id="todoCount" class="mut" style="font-weight:400"></span></h2>
+      <div id="todoList"></div>
+    </div>
+
+    <div class="card">
+      <h2>已完成 <span id="todoDoneCount" class="mut" style="font-weight:400"></span></h2>
+      <div id="todoDoneList"></div>
+    </div>
   </div>
 
   <div id="sec-progress" class="hidden">
@@ -140,11 +180,12 @@ function showMsg(t, err){
 }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function sw(name){
-  ['today','progress','recent','summary'].forEach(function(x){
+  ['today','todo','progress','recent','summary'].forEach(function(x){
     document.getElementById('sec-'+x).classList.toggle('hidden', x!==name);
     document.getElementById('tb-'+x).classList.toggle('on', x===name);
   });
   if(name==='today') loadToday();
+  if(name==='todo') loadTodo();
   if(name==='progress') loadProgress();
   if(name==='recent') loadRecent();
   if(name==='summary') loadSummary();
@@ -217,6 +258,89 @@ function loadToday(){
     renderEntries(d.entries);
     renderSteps(d.steps);
   });
+  refreshTodoBadge();
+}
+
+// ---------------- 待办清单（跨天持久） ----------------
+function todoMsg(t, err){
+  var m = document.getElementById('todoMsg');
+  m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); m.classList.remove('hidden');
+  setTimeout(function(){ m.classList.add('hidden'); }, 3000);
+}
+function refreshTodoBadge(){
+  api('/api/jilu/todo').then(function(d){
+    var b = document.getElementById('todoBadge');
+    var n = (d.counts && d.counts.open) || 0;
+    var od = (d.counts && d.counts.overdue) || 0;
+    if(!n){ b.classList.add('hidden'); return; }
+    b.classList.remove('hidden');
+    b.textContent = n;
+    b.className = 'badge' + (od ? ' od' : '');
+    b.title = od ? ('有 ' + od + ' 条已过期') : (n + ' 条待办');
+  }).catch(function(){});
+}
+function todoRow(item, i, fromDone){
+  var today = new Date().toISOString().slice(0,10);
+  var due = '';
+  if(item.due){
+    var od = (!fromDone && item.due < today);
+    due = '<span class="due' + (od ? ' od' : '') + '">' + esc(item.due) + (od ? ' 过期' : '') + '</span>';
+  }
+  var chips = '';
+  if(item.task) chips += '<span class="chip task">'+esc(item.task)+'</span>';
+  (item.tags||[]).forEach(function(t){ chips += '<span class="chip">#'+esc(t)+'</span>'; });
+  var meta = (due || chips) ? ('<div class="meta">'+due+chips+'</div>') : '';
+  return '<div class="todoitem' + (fromDone ? ' done' : '') + '">'
+    + '<input type="checkbox" ' + (fromDone ? 'checked' : '') +
+      ' onchange="toggleTodo(' + i + ',' + (!fromDone) + ',' + fromDone + ')">'
+    + '<div class="tx">' + esc(item.text) + meta + '</div>'
+    + '<button class="del" onclick="delTodo(' + i + ',' + fromDone + ')">删</button>'
+    + '</div>';
+}
+function loadTodo(){
+  api('/api/jilu/todo').then(function(d){
+    var items = d.items || [], done = d.done || [];
+    document.getElementById('todoCount').textContent = items.length ? ('（' + items.length + ' 条）') : '';
+    document.getElementById('todoDoneCount').textContent = done.length ? ('（' + done.length + ' 条）') : '';
+    var el = document.getElementById('todoList');
+    el.innerHTML = items.length
+      ? items.map(function(x, i){ return todoRow(x, i, false); }).join('')
+      : '<div class="mut">还没有待办。上面写一条，或聊天里发「后面要做 XXX」。</div>';
+    var el2 = document.getElementById('todoDoneList');
+    el2.innerHTML = done.length
+      ? done.map(function(x, i){ return todoRow(x, i, true); }).join('')
+      : '<div class="mut">还没有完成项。</div>';
+    refreshTodoBadge();
+  });
+}
+function addTodo(){
+  var text = document.getElementById('todoText').value.trim();
+  if(!text){ todoMsg('待办内容是空的', true); return; }
+  var body = { text: text };
+  var due = document.getElementById('todoDue').value;
+  var tags = document.getElementById('todoTags').value.trim();
+  if(due) body.due = due;
+  if(tags) body.tags = tags;
+  api('/api/jilu/todo/add', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+    .then(function(d){
+      if(!d.ok){ todoMsg(d.msg || '添加失败', true); return; }
+      document.getElementById('todoText').value = '';
+      document.getElementById('todoDue').value = '';
+      document.getElementById('todoTags').value = '';
+      todoMsg('已加入待办');
+      loadTodo();
+    });
+}
+function toggleTodo(i, done, fromDone){
+  var body = { index: i, done: done, from_done: fromDone };
+  api('/api/jilu/todo/done', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+    .then(function(d){ if(d.ok) loadTodo(); else todoMsg(d.msg || '操作失败', true); });
+}
+function delTodo(i, fromDone){
+  if(!confirm('删掉这条待办？原文会备份到 .trash')) return;
+  api('/api/jilu/todo/del', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({index: i, from_done: fromDone})})
+    .then(function(d){ if(d.ok) loadTodo(); else todoMsg(d.msg || '删除失败', true); });
 }
 function loadProgress(){
   api('/api/jilu/progress?days=14').then(function(d){
