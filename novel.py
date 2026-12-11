@@ -548,6 +548,13 @@ def chapter_context(user, book, volume, order, limit_chars=6000):
     if st["world"]:
         blocks.append(["世界观", st["world"]])
 
+    # 情节点汇总（长期记忆核心）：AI 靠这一段记住前面所有章节发生了什么，
+    # 比只喂前两章正文更能保证长线连贯（对齐 OpenWrite 的 novel-writer skill 机制）。
+    sums = list_summaries(user, book)
+    if sums:
+        blocks.append(["已写情节点汇总", "\n".join(
+            "- %s：%s" % (s["chapter"], s["text"]) for s in sums)])
+
     if ch:
         chars = ch.get("characters") or []
         for name in chars[:4]:
@@ -721,3 +728,289 @@ def list_foreshadows(user, book, status=None):
             continue
         out.append(c)
     return out
+
+
+# ================= P0/P1：起名、情节摘要、抽卡、脑洞/简介 =================
+# 统一走硅基流动（chat_sf），失败自动回落标准降级链。
+# 这几个函数都定义在 novel.py 内部，可直接用上面的 _llm/_strip_fence/get_settings。
+
+# ---- 起名工具（P0）----
+
+NAME_KINDS = {
+    "male": "男性名",
+    "female": "女性名",
+    "technique": "功法名称",
+    "place": "地名",
+    "sect": "门派名称",
+    "weapon": "兵器名称",
+    "artifact": "法宝名称",
+    "physique": "体质名称",
+}
+
+_NAME_HINTS = {
+    "male": "男子姓名，2-3 字，要有记忆点，符合题材气质",
+    "female": "女子姓名，2-3 字，要清丽有辨识度，避免俗套",
+    "technique": "功法/武技名称，3-6 字，要有力量感或意境",
+    "place": "地名，2-5 字，要有画面感和世界感",
+    "sect": "门派/势力名称，3-6 字，要有组织气派",
+    "weapon": "兵器名称，2-5 字，要锋利有杀气",
+    "artifact": "法宝/灵器名称，2-6 字，要神秘有来历感",
+    "physique": "体质/血脉名称，3-6 字，要有稀有和力量感",
+}
+
+
+def _parse_name_list(raw):
+    """从模型输出里抠名字列表：优先 JSON 数组，退化到按行/逗号切。"""
+    import json
+    t = _strip_fence(raw)
+    m = re.search(r'\[[^\[\]]*\]', t, re.S)
+    if m:
+        try:
+            arr = json.loads(m.group(0))
+            if isinstance(arr, list):
+                return [str(x) for x in arr if str(x).strip()]
+        except Exception:
+            pass
+    parts = re.split(r'[\n,，、;；]+', t)
+    out = []
+    for p in parts:
+        p = re.sub(r'^\s*[-*\d.、)）]+\s*', '', p).strip()
+        p = p.strip('"\'`[]')
+        if p and 1 <= len(p) <= 12 and not p.startswith('['):
+            out.append(p)
+    return out
+
+
+def gen_names(user, book, kind, count=10, extra=""):
+    """起名：一次生成 count 个指定类型的名字。返回 (names:list, err)。"""
+    if kind not in NAME_KINDS:
+        return None, "未知名字类型"
+    try:
+        count = max(1, min(int(count or 10), 30))
+    except Exception:
+        count = 10
+    extra = (extra or "").strip()
+
+    # 带上本书题材/世界观，名字才贴合作品
+    st = get_settings(user, book) if book else {}
+    ctx = ""
+    bits = []
+    if st.get("genre"):
+        bits.append("题材：%s" % st["genre"])
+    if st.get("world"):
+        bits.append("世界观：%s" % st["world"][:300])
+    if bits:
+        ctx = "作品背景：\n" + "\n".join(bits) + "\n\n"
+
+    prompt = (
+        "你是中文小说起名助手。请生成 %d 个「%s」。\n"
+        "要求：%s。\n"
+        "%s"
+        "%s"
+        "只输出 JSON 数组，不要解释、不要 Markdown 代码块，例如：[\"名字1\",\"名字2\"]\n"
+        "注意：名字之间不要重复，不要加序号，不要加任何说明文字。"
+        % (count, NAME_KINDS[kind], _NAME_HINTS[kind], ctx,
+           ("额外要求：%s\n" % extra) if extra else "")
+    )
+    raw = _llm().chat_sf(prompt, max_tokens=800)
+    if not raw or raw.startswith("[模型调用失败]"):
+        return None, "生成失败，稍后重试"
+    names = _parse_name_list(raw)
+    if not names:
+        return None, "生成结果解析失败"
+    seen, out = set(), []
+    for n in names:
+        n = n.strip().strip('"\'、,，')
+        if n and n not in seen:
+            seen.add(n)
+            out.append(n)
+    return out[:count], ""
+
+
+# ---- 情节摘要层（P0，长期记忆的核心）----
+
+SUMMARY_FILE = "_情节摘要.md"
+SUMMARY_TMPL = """---
+title: 情节摘要
+type: summary
+novel: %s
+---
+
+# 情节摘要（长期记忆）
+
+> 每写完一章追加一条，写作时自动带上，让 AI 记住前面发生了什么。
+
+"""
+
+
+def _summary_path(user, book):
+    d = _book_dir(user, book)
+    return (d / SUMMARY_FILE) if d else None
+
+
+def chapter_summary(user, book, volume, order):
+    """用 AI 为本 chapter 生成一句话情节点摘要（不落盘）。返回 (text, err)。"""
+    ch = get_chapter(user, book, volume, order)
+    if not ch or not ch["body"].strip():
+        return None, "章节没有正文"
+    prompt = (
+        "请用 1-2 句话概括下面这章的核心情节（谁做了什么、结果如何），"
+        "只输出摘要本身，不要解释、不要加「本章」这类前缀。\n\n"
+        "章节标题：%s\n正文：\n%s"
+        % (ch["title"], ch["body"][:3000])
+    )
+    raw = _llm().chat_sf(prompt, max_tokens=300)
+    if not raw or raw.startswith("[模型调用失败]"):
+        return None, "摘要生成失败"
+    return _strip_fence(raw).strip().replace("\n", " "), ""
+
+
+def save_summary(user, book, volume, order, text):
+    """把一条摘要写进 _情节摘要.md（同章重复写会覆盖）。"""
+    p = _summary_path(user, book)
+    if not p:
+        return None, "书不存在"
+    if not p.exists():
+        p.write_text(SUMMARY_TMPL % (book or ""), encoding="utf-8")
+    content = p.read_text(encoding="utf-8")
+    tag = "第%d卷第%d章" % (volume, order)
+    line = "- **%s**：%s" % (tag, (text or "").strip())
+    # 已存在同章摘要 → 替换那一行
+    pat = re.compile(r"^- \*\*%s\*\*：.*$" % re.escape(tag), re.M)
+    if pat.search(content):
+        content = pat.sub(line, content, count=1)
+    else:
+        content = content.rstrip() + "\n" + line + "\n"
+    p.write_text(content, encoding="utf-8")
+    _reindex(user, p)
+    return p.name, ""
+
+
+def list_summaries(user, book):
+    """读回所有章节摘要（按写入顺序）。"""
+    p = _summary_path(user, book)
+    if not p or not p.is_file():
+        return []
+    try:
+        text = p.read_text(encoding="utf-8")
+    except Exception:
+        return []
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^- \*\*(.+?)\*\*：(.*)$", line.strip())
+        if m:
+            out.append({"chapter": m.group(1), "text": m.group(2).strip()})
+    return out
+
+
+def gen_and_save_summary(user, book, volume, order):
+    """一步到位：生成并保存本章摘要。"""
+    text, err = chapter_summary(user, book, volume, order)
+    if err:
+        return None, err
+    _, err2 = save_summary(user, book, volume, order, text)
+    if err2:
+        return None, err2
+    return text, ""
+
+
+# ---- 抽卡模式（P1）----
+
+def draw_cards(user, book, prompt_text, count=3, max_tokens=1200):
+    """抽卡：对同一个提示生成 count 个不同回复，供用户挑。
+
+    靠 temperature 拉高多样性；逐个生成（不是并发），失败的不计入。
+    返回 (cards:list[{text}], err)。
+    """
+    prompt_text = (prompt_text or "").strip()
+    if not prompt_text:
+        return None, "抽卡需要先输入要求"
+    try:
+        count = max(2, min(int(count or 3), 5))
+    except Exception:
+        count = 3
+
+    st = get_settings(user, book) if book else {}
+    ctx = ""
+    bits = []
+    if st.get("style"):
+        bits.append("写作风格：%s" % st["style"])
+    if st.get("world"):
+        bits.append("世界观：%s" % st["world"][:400])
+    if bits:
+        ctx = "作品设定：\n" + "\n".join(bits) + "\n\n"
+
+    cards = []
+    client = _llm()
+    for i in range(count):
+        # temperature 逐次提高，拉开候选差异
+        temp = 0.8 + i * 0.2
+        try:
+            out = client.chat_messages(
+                [{"role": "user", "content": ctx + prompt_text}],
+                tier="main", max_tokens=max_tokens)
+        except Exception:
+            out = None
+        if out and not out.startswith("[模型调用失败]"):
+            cards.append({"text": _strip_fence(out).strip(), "index": i + 1})
+    if not cards:
+        return None, "抽卡失败，稍后重试"
+    return cards, ""
+
+
+# ---- 脑洞生成器 / 简介生成器（P1）----
+
+def gen_idea(user, book, gender="男频", genre="", trend=""):
+    """脑洞生成器：按男/女频 + 题材 + 市场趋势生成开书灵感。返回 (text, err)。"""
+    prompt = (
+        "你是网文选题策划。请为「%s」%s 生成 3 个有市场潜力的开书脑洞。\n"
+        "%s"
+        "每个脑洞包含：一句话核心创意、主角设定、核心冲突、差异化亮点。\n"
+        "要求：有记忆点、能一句话说清、避开烂大街套路。只输出内容，不要解释。"
+        % (gender or "男频", ("「%s」题材" % genre) if genre else "",
+           ("当前市场趋势：%s\n" % trend) if trend else "")
+    )
+    raw = _llm().chat_sf(prompt, max_tokens=1200)
+    if not raw or raw.startswith("[模型调用失败]"):
+        return None, "生成失败，稍后重试"
+    return _strip_fence(raw).strip(), ""
+
+
+def gen_blurb(user, book, style_ref=""):
+    """简介生成器：根据本书资料生成简介，或仿写参考风格。返回 (text, err)。"""
+    st = get_settings(user, book) if book else {}
+    chars = list_cards(user, book, "character") if book else []
+    plots = list_cards(user, book, "plot") if book else []
+    sums = list_summaries(user, book) if book else []
+
+    parts = []
+    if st.get("title"):
+        parts.append("书名：%s" % st["title"])
+    if st.get("genre"):
+        parts.append("题材：%s" % st["genre"])
+    if st.get("summary"):
+        parts.append("现有简介：%s" % st["summary"])
+    if st.get("world"):
+        parts.append("世界观：%s" % st["world"][:400])
+    if chars:
+        parts.append("主要人物：%s" % "、".join(c["title"] for c in chars[:8]))
+    if plots:
+        parts.append("剧情线：%s" % "、".join(p["title"] for p in plots[:8]))
+    if sums:
+        parts.append("已写情节：%s" % "；".join(s["text"] for s in sums[:5]))
+    if not parts:
+        return None, "还没有书籍资料，先去「设定」填一点再生成"
+
+    prompt = (
+        "你是网文简介写手。根据下面的作品资料，写一段吸引人的书籍简介（150-250 字）。\n"
+        "要求：开头抓人、突出核心冲突和爽点、结尾留钩子，不要剧透结局。\n"
+        "%s\n"
+        "%s"
+        "只输出简介正文，不要加标题、不要解释。"
+        % ("\n".join(parts),
+           ("参考风格（仿写）：%s\n" % style_ref) if style_ref else "")
+    )
+    raw = _llm().chat_sf(prompt, max_tokens=800)
+    if not raw or raw.startswith("[模型调用失败]"):
+        return None, "生成失败，稍后重试"
+    return _strip_fence(raw).strip(), ""

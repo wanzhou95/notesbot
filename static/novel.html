@@ -125,7 +125,8 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
       </div>
       <div class="row" style="margin-top:8px">
         <button class="btn ghost" onclick="novelPolish()">🧹 去 AI 味</button>
-        <span class="mut" style="font-size:12px">润色结果会替换下方正文，先看效果再保存</span>
+        <button class="btn ghost" onclick="novelMakeSummary()">📌 生成摘要</button>
+        <span class="mut" style="font-size:12px">摘要=长期记忆，每章写完存一次</span>
       </div>
       <div class="row" style="margin-top:8px">
         <select id="nvchstatus" class="inp grow">
@@ -146,10 +147,59 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
       <button class="btn ghost" onclick="novelGraph()">🕸 人物关系网</button>
       <button class="btn ghost" onclick="novelCheck()">🔍 一致性检查</button>
       <button class="btn ghost" onclick="novelForeshadows()">🎯 伏笔</button>
+      <button class="btn ghost" onclick="novelSummaries()">📌 情节摘要</button>
     </div>
     <div id="nvgraph" style="margin-top:10px"></div>
     <div id="nvforeshadow" style="margin-top:10px"></div>
+    <div id="nvsummary" style="margin-top:10px"></div>
     <div id="nvcheck" class="msg" style="display:none"></div>
+  </div>
+
+  <div class="card">
+    <h2>起名工具</h2>
+    <div class="row">
+      <select id="nvnamekind" class="inp grow" style="font-size:14px" onchange="novelNames()">
+        <option value="male">男性名</option>
+        <option value="female">女性名</option>
+        <option value="technique">功法名称</option>
+        <option value="place">地名</option>
+        <option value="sect">门派名称</option>
+        <option value="weapon">兵器名称</option>
+        <option value="artifact">法宝名称</option>
+        <option value="physique">体质名称</option>
+      </select>
+      <input id="nvnamecount" class="inp" style="width:80px" value="10" title="数量">
+      <button class="btn" onclick="novelNames()">✨ 生成</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="nvnameextra" class="inp grow" placeholder="补充要求（可选，如「古风、带有仙气，适合修真小说」）" onkeydown="if(event.key==='Enter')novelNames()">
+    </div>
+    <div id="nvnamelist" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h2>抽卡 / 灵感</h2>
+    <div class="row">
+      <input id="nvdrawprompt" class="inp grow" placeholder="抽卡：输入要求，一次生成多个候选供你挑">
+      <button class="btn" onclick="novelDraw()">🎲 抽卡</button>
+    </div>
+    <div class="mut" style="margin-top:6px;font-size:12px">提示：抽卡会多消耗调用次数，建议先让 AI 读好资料再抽。</div>
+    <div id="nvdrawresult" style="margin-top:10px"></div>
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+      <div class="row">
+        <select id="nvideagender" class="inp" style="width:100px;font-size:14px">
+          <option value="男频">男频</option>
+          <option value="女频">女频</option>
+        </select>
+        <input id="nvideagenre" class="inp grow" placeholder="题材（可选，如 玄幻/都市）">
+        <button class="btn ghost" onclick="novelIdea()">💡 脑洞</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn ghost" onclick="novelBlurb()">📝 生成简介</button>
+        <span class="mut" style="font-size:12px">根据本书资料自动生成</span>
+      </div>
+    </div>
+    <div id="nvinspire" class="msg" style="display:none"></div>
   </div>
 
   <footer class="icpfoot">
@@ -496,6 +546,110 @@ window.novelRecoverForeshadow = function(name, closed){
       if(d.ok){ novelMsg(d.msg); novelForeshadows(); }
       else { novelMsg(d.err || '操作失败', true); }
     });
+};
+
+// ---- P0/P1：起名 / 摘要 / 抽卡 / 脑洞简介 ----
+window.novelNames = function(){
+  var kind = document.getElementById('nvnamekind').value;
+  var extra = document.getElementById('nvnameextra').value.trim();
+  var count = document.getElementById('nvnamecount').value.trim() || '10';
+  var box = document.getElementById('nvnamelist');
+  box.innerHTML = '<div class="mut">生成中…</div>';
+  api('/api/novel/name/gen', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({book:window.nvBook, kind:kind, count:count, extra:extra})})
+    .then(function(d){
+      if(!d.ok){ box.innerHTML = '<div class="msg err">' + escapeHtml(d.err||'生成失败') + '</div>'; return; }
+      box.innerHTML = '<div class="mut" style="margin-bottom:6px">点击名字可复制</div>'
+        + d.names.map(function(n){
+            return '<div class="pchip" style="margin:4px;cursor:pointer" onclick="copyName(\'' + escAttr(n) + '\',this)">'
+              + escapeHtml(n) + '</div>';
+          }).join('');
+    })
+    .catch(function(){ box.innerHTML = '<div class="msg err">生成失败，请重试</div>'; });
+};
+window.copyName = function(n, el){
+  if(navigator.clipboard){ navigator.clipboard.writeText(n); }
+  if(el){ var o = el.textContent; el.textContent = '已复制 ✓'; setTimeout(function(){ el.textContent = o; }, 900); }
+};
+window.novelSummaries = function(){
+  if(!window.nvBook){ novelMsg('先新建或选一本书', true); return; }
+  api('/api/novel/summaries?book=' + encodeURIComponent(window.nvBook)).then(function(d){
+    var box = document.getElementById('nvsummary');
+    if(!d.list.length){ box.innerHTML = '<div class="mut">还没有章节摘要。打开一章，点「📌 生成摘要」。</div>'; return; }
+    box.innerHTML = '<div class="mut" style="margin-bottom:6px">已记录 ' + d.list.length + ' 章情节点（写作时自动带上）</div>'
+      + d.list.map(function(s){
+          return '<div class="upitem"><div class="nm">' + escapeHtml(s.chapter) + '</div>'
+            + '<div class="mut" style="font-size:12px;margin-top:4px">' + escapeHtml(s.text) + '</div></div>';
+        }).join('');
+  });
+};
+window.novelMakeSummary = function(){
+  if(!window.nvBook || !window.nvChVol){ novelMsg('先打开一个章节', true); return; }
+  var box = document.getElementById('nvcheck');
+  box.style.display = 'block'; box.className = 'msg';
+  box.textContent = '生成摘要中…';
+  api('/api/novel/chapter/summary', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({book:window.nvBook, volume:window.nvChVol, order:window.nvChOrder})})
+    .then(function(d){
+      if(d.ok){ box.textContent = '摘要已存：' + d.summary; novelSummaries(); }
+      else { box.textContent = d.err || '生成失败'; box.className = 'msg err'; }
+    })
+    .catch(function(){ box.textContent = '生成失败，请重试'; box.className = 'msg err'; });
+};
+window.novelDraw = function(){
+  var p = document.getElementById('nvdrawprompt').value.trim();
+  if(!p){ novelMsg('先输入抽卡要求', true); return; }
+  var box = document.getElementById('nvdrawresult');
+  box.innerHTML = '<div class="mut">抽卡中…（会多消耗几次调用）</div>';
+  api('/api/novel/draw', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({book:window.nvBook, prompt:p, count:3})})
+    .then(function(d){
+      if(!d.ok){ box.innerHTML = '<div class="msg err">' + escapeHtml(d.err||'抽卡失败') + '</div>'; return; }
+      box.innerHTML = d.cards.map(function(c){
+        return '<div class="upitem"><div class="mut" style="font-size:12px;margin-bottom:6px">候选 ' + c.index + '</div>'
+          + '<div style="white-space:pre-wrap;font-size:14px;line-height:1.7">' + escapeHtml(c.text) + '</div>'
+          + '<div class="acts"><button onclick="useCard(this)">用这个</button></div></div>';
+      }).join('');
+    })
+    .catch(function(){ box.innerHTML = '<div class="msg err">抽卡失败，请重试</div>'; });
+};
+window.useCard = function(btn){
+  var item = btn.closest('.upitem');
+  if(!item){ return; }
+  var txt = item.querySelector('div[style*="pre-wrap"]');
+  if(txt && window.nvChVol){
+    var bodyEl = document.getElementById('nvchbody');
+    if(bodyEl){ bodyEl.value = (bodyEl.value ? bodyEl.value + '\n\n' : '') + txt.textContent; novelMsg('已填入章节正文，记得保存'); }
+  } else if(txt) {
+    document.getElementById('nvdrawprompt').value = txt.textContent.slice(0, 200);
+    novelMsg('已放回输入框（先打开一个章节才能直接填入正文）');
+  }
+};
+window.novelIdea = function(){
+  var g = document.getElementById('nvideagender').value;
+  var genre = document.getElementById('nvideagenre').value.trim();
+  var box = document.getElementById('nvinspire');
+  box.style.display = 'block'; box.className = 'msg'; box.textContent = '生成脑洞中…';
+  api('/api/novel/idea', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({book:window.nvBook, gender:g, genre:genre})})
+    .then(function(d){
+      box.style.whiteSpace = 'pre-wrap';
+      if(d.ok){ box.textContent = d.text; }
+      else { box.textContent = d.err || '生成失败'; box.className = 'msg err'; }
+    })
+    .catch(function(){ box.textContent = '生成失败，请重试'; box.className = 'msg err'; });
+};
+window.novelBlurb = function(){
+  var box = document.getElementById('nvinspire');
+  box.style.display = 'block'; box.className = 'msg'; box.textContent = '生成简介中…';
+  api('/api/novel/blurb', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({book:window.nvBook})})
+    .then(function(d){
+      box.style.whiteSpace = 'pre-wrap';
+      if(d.ok){ box.textContent = d.text; }
+      else { box.textContent = d.err || '生成失败'; box.className = 'msg err'; }
+    })
+    .catch(function(){ box.textContent = '生成失败，请重试'; box.className = 'msg err'; });
 };
 
 window.onload = function(){
