@@ -57,7 +57,9 @@ DRAFT_DIR = "_待审"
 
 SKIP_DIRS = {".git", "_index", "_assets", ".stversions", ".obsidian", ".trash",
              # 视频字幕是「给人看的材料」，不做归纳素材（避免把别人的话当自己的经验）
-             ENV.get("VIDEO_DIR", "03-Resources-资源/视频字幕").strip("/").split("/")[-1]}
+             ENV.get("VIDEO_DIR", "03-Resources-资源/视频字幕").strip("/").split("/")[-1],
+             # 日志是原始流水，不自动归纳。要出卡片走显式入口 jilu.summarize()
+             "07-Daily-日志"}
 
 SKILL_PROMPT = """你是个人知识库的整理助手。把下面这份项目记录提炼成一张「技能卡」。
 

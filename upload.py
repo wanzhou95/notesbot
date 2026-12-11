@@ -190,6 +190,9 @@ def categorize_and_write(user, text, source="bot", title=None):
     # 想建任务请用「开始 X」/「想做 X」，这里把误判兜底到灵感库。
     if cat == "01-Projects-任务":
         cat = "00-灵感库"
+    # 07-Daily-日志 按天一篇、结构固定，只由 jilu.py 写；模型误判进来也兜底到灵感库。
+    if cat == "07-Daily-日志":
+        cat = "00-灵感库"
     path = storage.write_note(user, text, title=title, category=cat, source=source)
     rel = str(path.relative_to(storage.user_dir(user))).replace("\\", "/")
     return cat, rel

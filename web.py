@@ -364,6 +364,9 @@ def recent(request: Request):
     for p in sorted(root.rglob("*.md"), key=lambda x: x.stat().st_mtime, reverse=True):
         if ".git" in p.parts or "_index" in p.parts or ".stversions" in p.parts or ".obsidian" in p.parts or ".trash" in p.parts:
             continue
+        # 首页「最近」不该被每天更新的日志刷屏（日志有自己的 /jilu 页）
+        if "07-Daily-日志" in p.parts:
+            continue
         if p.name in ("_project.md", "欢迎.md"):
             continue
         import datetime
@@ -1150,3 +1153,340 @@ def set_model_settings(request: Request, body: dict):
     }
     save_model_settings(s)
     return {"ok": True}
+
+
+# ================= 每日日志（jilu）=================
+
+import jilu
+import tasks
+
+
+@app.get("/jilu")
+def jilu_page(request: Request):
+    if not check_login(request):
+        return RedirectResponse("/")
+    return _html("jilu.html")
+
+
+def _jilu_date(value, name="date"):
+    try:
+        return jilu._as_date(value, strict=True)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/jilu/today")
+def jilu_today(request: Request):
+    u = require(request)
+    return jilu.today_view(u)
+
+
+@app.get("/api/jilu/day")
+def jilu_day(request: Request, date: str = ""):
+    u = require(request)
+    d = _jilu_date(date) if date else None
+    day = jilu.read_day(u, d)
+    return {"date": day["date"], "weekday": day["weekday"], "entries": day["entries"],
+            "steps": day["steps"], "blocks": day["blocks"], "rel": day["rel"],
+            "task_names": [t["name"] for t in tasks.list_tasks(u)]}
+
+
+@app.get("/api/jilu/recent")
+def jilu_recent(request: Request, days: int = 14):
+    u = require(request)
+    days = max(1, min(int(days or 14), 90))
+    from datetime import date as _date, timedelta
+    logs = jilu.list_days(u, since=_date.today() - timedelta(days=days))
+    return {"days": [{"date": d["date"], "count": len(d["entries"]),
+                      "weekday": d["weekday"]} for d in logs]}
+
+
+@app.get("/api/jilu/progress")
+def jilu_progress(request: Request, days: int = 14):
+    u = require(request)
+    days = max(1, min(int(days or 14), 90))
+    return jilu.progress(u, days=days)
+
+
+@app.get("/api/jilu/stats")
+def jilu_stats(request: Request, days: int = 30):
+    u = require(request)
+    days = max(1, min(int(days or 30), 365))
+    return jilu.stats(u, days=days)
+
+
+@app.get("/api/jilu/summaries")
+def jilu_summaries(request: Request):
+    u = require(request)
+    return {"list": jilu.list_summaries(u)}
+
+
+@app.post("/api/jilu/add")
+def jilu_add(request: Request, body: dict):
+    u = require(request)
+    text = body.get("text") or ""
+    task = body.get("task")
+    tags = body.get("tags")
+    tools = body.get("tools")
+    section = body.get("section") or "记录"
+    d = _jilu_date(body.get("date")) if body.get("date") else None
+    return jilu.add_entry(u, text, task=task, tags=tags, tools=tools, d=d, section=section)
+
+
+@app.post("/api/jilu/del")
+def jilu_del(request: Request, body: dict):
+    u = require(request)
+    d = _jilu_date(body.get("date"))
+    try:
+        index = int(body.get("index") or -1)
+    except Exception:
+        index = -1
+    return jilu.delete_entry(u, d, index)
+
+
+@app.post("/api/jilu/edit")
+def jilu_edit(request: Request, body: dict):
+    u = require(request)
+    d = _jilu_date(body.get("date"))
+    try:
+        index = int(body.get("index") or -1)
+    except Exception:
+        index = -1
+    return jilu.update_entry(u, d, index,
+                             text=body.get("text"),
+                             task=body.get("task"),
+                             tags=body.get("tags"),
+                             tools=body.get("tools"))
+
+
+@app.post("/api/jilu/step")
+def jilu_step(request: Request, body: dict):
+    u = require(request)
+    d = _jilu_date(body.get("date"))
+    try:
+        n = int(body.get("n") or 0)
+    except Exception:
+        n = 0
+    return jilu.set_step_done(u, d, n, bool(body.get("done", True)))
+
+
+@app.post("/api/jilu/summarize")
+def jilu_summarize(request: Request, body: dict):
+    u = require(request)
+    start = _jilu_date(body.get("start"), "start")
+    end = _jilu_date(body.get("end"), "end")
+    mode = (body.get("mode") or "weekly").strip()
+    if mode not in ("weekly", "monthly", "tutorial", "skill"):
+        raise HTTPException(400, "mode 不合法")
+    return jilu.summarize(u, start, end, mode=mode, title=(body.get("title") or "").strip())
+
+
+# ================= 小说创作（novel）=================
+
+import novel
+
+
+@app.get("/novel")
+def novel_page(request: Request):
+    if not check_login(request):
+        return RedirectResponse("/")
+    return _html("novel.html")
+
+
+@app.get("/api/novel/books")
+def novel_books(request: Request):
+    u = require(request)
+    return {"list": novel.list_books(u), "current": novel.current_book(u),
+            "kinds": list(novel.KIND_DIR.keys())}
+
+
+@app.post("/api/novel/book/new")
+def novel_book_new(request: Request, body: dict):
+    u = require(request)
+    name = (body.get("name") or "").strip()
+    genre = (body.get("genre") or "").strip()
+    summary = (body.get("summary") or "").strip()
+    slug, err = novel.create_book(u, name, genre, summary)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    novel.switch_book(u, slug)
+    return {"ok": True, "book": slug}
+
+
+@app.post("/api/novel/book/switch")
+def novel_book_switch(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip()
+    if not novel._book_dir(u, book):
+        return JSONResponse({"ok": False, "err": "书不存在"})
+    return {"ok": True, "book": novel.switch_book(u, book)}
+
+
+@app.get("/api/novel/cards")
+def novel_cards(request: Request, kind: str = "character"):
+    u = require(request)
+    book = (request.query_params.get("book") or "").strip() or novel.current_book(u)
+    return {"list": novel.list_cards(u, book, kind), "book": book}
+
+
+@app.post("/api/novel/card/new")
+def novel_card_new(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    kind = (body.get("kind") or "character").strip()
+    rel, err = novel.create_card(u, book, kind, body)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "path": rel}
+
+
+@app.get("/api/novel/chapters")
+def novel_chapters(request: Request):
+    u = require(request)
+    book = (request.query_params.get("book") or "").strip() or novel.current_book(u)
+    return {"list": novel.list_chapters(u, book), "book": book}
+
+
+@app.post("/api/novel/chapter/new")
+def novel_chapter_new(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    title = (body.get("title") or "").strip()
+    volume = body.get("volume") or 1
+    body_text = body.get("body") or ""
+    out, err = novel.create_chapter(u, book, title, volume, body_text)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "chapter": out}
+
+
+@app.get("/api/novel/chapter")
+def novel_chapter_get(request: Request, volume: int = 1, order: int = 1):
+    u = require(request)
+    book = (request.query_params.get("book") or "").strip() or novel.current_book(u)
+    ch = novel.get_chapter(u, book, volume, order)
+    if not ch:
+        return JSONResponse({"ok": False, "err": "章节不存在"})
+    return {"ok": True, "chapter": ch, "book": book}
+
+
+@app.post("/api/novel/chapter/save")
+def novel_chapter_save(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    try:
+        volume = int(body.get("volume") or 1)
+        order = int(body.get("order") or 1)
+    except Exception:
+        raise HTTPException(400, "volume/order 必须是数字")
+    out, err = novel.save_chapter(u, book, volume, order,
+                                  body.get("body") or "",
+                                  status=(body.get("status") or "").strip())
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "file": out}
+
+
+@app.get("/api/novel/settings")
+def novel_settings(request: Request):
+    u = require(request)
+    book = (request.query_params.get("book") or "").strip() or novel.current_book(u)
+    return {"settings": novel.get_settings(u, book), "book": book}
+
+
+@app.post("/api/novel/settings/save")
+def novel_settings_save(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    name = (body.get("name") or "").strip()
+    out, err = novel.save_setting(u, book, name, body.get("body") or "")
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "file": out}
+
+
+@app.post("/api/novel/card/gen")
+def novel_card_gen(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    kind = (body.get("kind") or "character").strip()
+    hint = (body.get("hint") or "").strip()
+    d, err = novel.gen_card(u, book, kind, hint)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "card": d, "book": book}
+
+
+@app.post("/api/novel/chapter/write")
+def novel_chapter_write(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    try:
+        volume = int(body.get("volume") or 1)
+        order = int(body.get("order") or 1)
+    except Exception:
+        raise HTTPException(400, "volume/order 必须是数字")
+    instruction = (body.get("instruction") or "").strip()
+    out, err = novel.write_chapter(u, book, volume, order, instruction)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "body": out}
+
+
+@app.get("/api/novel/chapter/context")
+def novel_chapter_context(request: Request, volume: int = 1, order: int = 1):
+    u = require(request)
+    book = (request.query_params.get("book") or "").strip() or novel.current_book(u)
+    ctx = novel.chapter_context(u, book, volume, order)
+    return {"context": ctx, "book": book}
+
+
+@app.post("/api/novel/check")
+def novel_check(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    report, err = novel.check_consistency(u, book)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "report": report}
+
+
+@app.get("/api/novel/graph")
+def novel_graph(request: Request):
+    u = require(request)
+    book = (request.query_params.get("book") or "").strip() or novel.current_book(u)
+    return {"graph": novel.relations_graph(u, book), "book": book}
+
+
+@app.post("/api/novel/chapter/polish")
+def novel_polish(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    try:
+        volume = int(body.get("volume") or 1)
+        order = int(body.get("order") or 1)
+    except Exception:
+        raise HTTPException(400, "volume/order 必须是数字")
+    out, err = novel.polish(u, book, volume, order)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "body": out}
+
+
+@app.get("/api/novel/foreshadows")
+def novel_foreshadows(request: Request, status: str = ""):
+    u = require(request)
+    book = (request.query_params.get("book") or "").strip() or novel.current_book(u)
+    return {"list": novel.list_foreshadows(u, book, status or None), "book": book}
+
+
+@app.post("/api/novel/foreshadow/set")
+def novel_foreshadow_set(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    name = (body.get("name") or "").strip()
+    closed = bool(body.get("closed", True))
+    msg, err = novel.set_foreshadow(u, book, name, closed)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "msg": msg}
