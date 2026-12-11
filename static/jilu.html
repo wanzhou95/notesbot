@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我的日志</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--line:#e9ebf0;--line-2:#d9dde6;--tx:#171a23;--mut:#6b7280;--mut-2:#9aa1ad;--acc:#6d5ae6;--acc-600:#5a48d8;--acc-700:#4a3ac2;--acc-100:#efedfd;--acc-50:#f7f6fe;--ok:#16a34a;--ok-bg:#eefaf1;--ok-line:#bbf7d0;--err:#dc2626;--err-bg:#fdf0f0;--err-line:#fecaca;--r-sm:8px;--r-md:10px;--r-lg:14px;--sh-sm:0 1px 2px rgba(16,24,40,.04);--sh-md:0 1px 2px rgba(16,24,40,.04),0 8px 24px rgba(16,24,40,.06);--ease:cubic-bezier(.2,0,0,1)}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--tx);-webkit-font-smoothing:antialiased}
+.hd{position:sticky;top:0;background:rgba(255,255,255,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);padding:13px 20px;display:flex;justify-content:space-between;align-items:center;z-index:5}
+.hd b{font-size:16px;font-weight:600}
+.hd a{color:var(--mut);text-decoration:none;font-size:13px}.hd a:hover{color:var(--acc)}
+.wrap{max-width:760px;margin:0 auto;padding:18px 16px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px;margin-bottom:14px;box-shadow:var(--sh-sm)}
+.card h2{margin:0 0 12px;font-size:15px;font-weight:600}
+.inp{width:100%;border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;font-size:15px;font-family:inherit;resize:none;background:var(--card);color:var(--tx)}
+.inp:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-100)}
+.sel{border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px;font-size:14px;background:var(--card);color:var(--tx);font-family:inherit;max-width:100%}
+.btn{background:var(--acc);color:#fff;border:0;border-radius:var(--r-md);padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer}
+.btn:hover{background:var(--acc-600)}
+.btn.ghost{background:var(--acc-100);color:var(--acc-600)}
+.btn.ghost:hover{background:var(--acc-50);color:var(--acc-700)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row .grow{flex:1}
+.mut{color:var(--mut);font-size:13px}
+.msg{padding:12px 14px;border-radius:var(--r-md);margin-top:10px;font-size:14px;white-space:pre-wrap;background:var(--ok-bg);border:1px solid var(--ok-line);color:#166534}
+.msg.err{background:var(--err-bg);border-color:var(--err-line);color:#991b1b}
+.entry{border-bottom:1px solid var(--line);padding:9px 2px;display:flex;gap:8px;align-items:flex-start}
+.entry:last-child{border:0}
+.entry .t{font-size:12px;color:var(--mut-2);font-variant-numeric:tabular-nums;flex:none;padding-top:1px}
+.entry .c{flex:1;font-size:14px;line-height:1.5;word-break:break-word}
+.entry .meta{display:flex;gap:5px;flex-wrap:wrap;margin-top:3px}
+.chip{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;background:var(--acc-100);color:var(--acc-700)}
+.chip.task{background:#e8f4ff;color:#1d5fb8}
+.chip.tool{background:#fff3e0;color:#b45309}
+.step{display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:14px;line-height:1.5;cursor:pointer}
+.step input{margin-top:3px}
+.step.done .tx{color:var(--mut-2);text-decoration:line-through}
+.dayrow{display:flex;justify-content:space-between;align-items:center;padding:11px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.dayrow:last-child{border:0}
+.dayrow:hover{background:var(--acc-50)}
+.dayrow .d{font-size:14px;font-weight:600}
+.dayrow .n{font-size:12px;color:var(--mut)}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;flex:1;min-width:60px}
+.bar i{display:block;height:100%;background:var(--acc);border-radius:3px}
+.tkrow{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line)}
+.tkrow:last-child{border:0}
+.tkrow .nm{font-size:14px;font-weight:600;min-width:120px}
+.tkrow .sub{font-size:12px;color:var(--mut);margin-top:2px}
+.tabs2{display:flex;gap:4px;margin-bottom:14px}
+.tabs2 button{flex:1;border:0;background:transparent;border-radius:9px;padding:8px 6px;font-size:13px;cursor:pointer;color:var(--mut);font-weight:500}
+.tabs2 button.on{background:var(--acc);color:#fff}
+.del{color:var(--mut-2);cursor:pointer;font-size:12px;flex:none;background:none;border:0;padding:2px}
+.del:hover{color:var(--err)}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="hd"><b>📔 我的日志</b><a href="/">← 回主页</a></div>
+<div class="wrap">
+
+  <div class="card">
+    <h2 id="dayTitle">今天</h2>
+    <div class="row" style="margin-bottom:8px">
+      <textarea id="txt" class="inp grow" rows="2" placeholder="今天做了什么…（回车提交）"></textarea>
+    </div>
+    <div class="row" style="margin-bottom:8px">
+      <select id="taskSel" class="sel grow"></select>
+      <input id="tagInp" class="sel grow" placeholder="标签，逗号分隔（如 代码,阅读）">
+      <input id="toolInp" class="sel grow" placeholder="用了什么，逗号分隔（如 Python,vscode）">
+    </div>
+    <div class="row">
+      <select id="secSel" class="sel">
+        <option value="记录">记录</option>
+        <option value="步骤">步骤</option>
+        <option value="卡住">卡住</option>
+        <option value="明天">明天</option>
+      </select>
+      <button class="btn grow" onclick="add()">记下</button>
+    </div>
+    <div id="msg" class="msg hidden"></div>
+  </div>
+
+  <div class="tabs2">
+    <button id="tb-today" class="on" onclick="sw('today')">今天</button>
+    <button id="tb-progress" onclick="sw('progress')">进行中</button>
+    <button id="tb-recent" onclick="sw('recent')">近7天</button>
+    <button id="tb-summary" onclick="sw('summary')">AI 总结</button>
+  </div>
+
+  <div id="sec-today">
+    <div class="card"><h2>今天的记录</h2><div id="entryList"></div></div>
+    <div class="card"><h2>步骤</h2><div id="stepList"></div></div>
+  </div>
+
+  <div id="sec-progress" class="hidden">
+    <div class="card"><h2>正在做的事</h2><div id="progList"></div></div>
+    <div class="card"><h2>没挂任务的最近记录</h2><div id="freeList"></div></div>
+  </div>
+
+  <div id="sec-recent" class="hidden">
+    <div class="card"><h2>近 7 天</h2><div id="recentList"></div></div>
+    <div class="card"><h2>统计（30 天）</h2><div id="statBox"></div></div>
+  </div>
+
+  <div id="sec-summary" class="hidden">
+    <div class="card">
+      <h2>让 AI 整理</h2>
+      <div class="row" style="margin-bottom:8px">
+        <input id="startDate" class="sel grow" type="date">
+        <span class="mut">~</span>
+        <input id="endDate" class="sel grow" type="date">
+      </div>
+      <div class="row">
+        <button class="btn ghost" onclick="sum('weekly')">生成周报</button>
+        <button class="btn ghost" onclick="sum('monthly')">生成月报</button>
+        <button class="btn ghost" onclick="sum('skill')">做成技能卡</button>
+      </div>
+      <div id="sumMsg" class="msg hidden"></div>
+    </div>
+    <div class="card"><h2>已生成</h2><div id="sumList"></div></div>
+  </div>
+
+</div>
+
+<script>
+var curDate = '';
+function api(url, opts){
+  opts = opts || {};
+  return fetch(url, opts).then(function(r){
+    if(r.status === 401){ location.href = '/'; throw new Error('unauthorized'); }
+    return r.json();
+  });
+}
+function showMsg(t, err){
+  var m = document.getElementById('msg');
+  m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); m.classList.remove('hidden');
+  setTimeout(function(){ m.classList.add('hidden'); }, 3000);
+}
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function sw(name){
+  ['today','progress','recent','summary'].forEach(function(x){
+    document.getElementById('sec-'+x).classList.toggle('hidden', x!==name);
+    document.getElementById('tb-'+x).classList.toggle('on', x===name);
+  });
+  if(name==='today') loadToday();
+  if(name==='progress') loadProgress();
+  if(name==='recent') loadRecent();
+  if(name==='summary') loadSummary();
+}
+function add(){
+  var text = document.getElementById('txt').value.trim();
+  if(!text){ showMsg('内容是空的', true); return; }
+  var task = document.getElementById('taskSel').value;
+  var tags = document.getElementById('tagInp').value.trim();
+  var tools = document.getElementById('toolInp').value.trim();
+  var section = document.getElementById('secSel').value;
+  var body = { text: text, section: section };
+  if(task) body.task = task; else body.task = '';
+  if(tags) body.tags = tags;
+  if(tools) body.tools = tools;
+  if(curDate) body.date = curDate;
+  api('/api/jilu/add', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+    .then(function(d){
+      if(!d.ok){ showMsg(d.msg || '写入失败', true); return; }
+      document.getElementById('txt').value = '';
+      document.getElementById('tagInp').value = '';
+      document.getElementById('toolInp').value = '';
+      showMsg('已记下 ' + (d.line||''));
+      loadToday();
+    });
+}
+function renderEntries(entries){
+  var el = document.getElementById('entryList');
+  if(!entries || !entries.length){ el.innerHTML = '<div class="mut">今天还没记，上面写一条。</div>'; return; }
+  el.innerHTML = entries.map(function(e, i){
+    var chips = '';
+    if(e.task) chips += '<span class="chip task">'+esc(e.task)+'</span>';
+    (e.tags||[]).forEach(function(t){ chips += '<span class="chip">#'+esc(t)+'</span>'; });
+    (e.tools||[]).forEach(function(t){ chips += '<span class="chip tool">🔧'+esc(t)+'</span>'; });
+    return '<div class="entry"><span class="t">'+esc(e.time)+'</span><div class="c">'+esc(e.text)
+      + '<div class="meta">'+chips+'</div></div>'
+      + '<button class="del" onclick="del('+i+')">删</button></div>';
+  }).join('');
+}
+function renderSteps(steps){
+  var el = document.getElementById('stepList');
+  if(!steps || !steps.length){ el.innerHTML = '<div class="mut">没有步骤。上面「步骤」区写一条，做成了能直接拿去生成技能卡。</div>'; return; }
+  el.innerHTML = steps.map(function(s){
+    return '<div class="step'+(s.done?' done':'')+'" onclick="toggleStep('+s.n+','+(!s.done)+')">'
+      + '<input type="checkbox" '+(s.done?'checked':'')+' disabled><span class="tx">'+esc(s.n)+'. '+esc(s.text)+'</span></div>';
+  }).join('');
+}
+function del(i){
+  if(!confirm('删掉这条记录？原文会备份到 .trash')) return;
+  var body = { date: curDate || undefined, index: i };
+  api('/api/jilu/del', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+    .then(function(d){ if(d.ok) loadToday(); else showMsg(d.msg||'删除失败', true); });
+}
+function toggleStep(n, done){
+  var body = { date: curDate || undefined, n: n, done: done };
+  api('/api/jilu/step', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+    .then(function(d){ if(d.ok) loadToday(); else showMsg(d.msg||'失败', true); });
+}
+function loadToday(){
+  api('/api/jilu/today').then(function(d){
+    curDate = d.date;
+    document.getElementById('dayTitle').textContent = d.date + ' ' + (d.weekday||'');
+    // 任务下拉
+    var sel = document.getElementById('taskSel');
+    var cur = sel.value;
+    sel.innerHTML = '<option value="">不挂任务</option>' + (d.task_names||[]).map(function(n){
+      return '<option value="'+esc(n)+'">'+esc(n)+'</option>';
+    }).join('');
+    if(cur) sel.value = cur;
+    renderEntries(d.entries);
+    renderSteps(d.steps);
+  });
+}
+function loadProgress(){
+  api('/api/jilu/progress?days=14').then(function(d){
+    var el = document.getElementById('progList');
+    if(!d.tasks || !d.tasks.length){ el.innerHTML = '<div class="mut">没有进行中或待办的任务。</div>'; }
+    else el.innerHTML = d.tasks.map(function(t){
+      var pct = t.total ? Math.round(t.done/t.total*100) : 0;
+      var sub = t.total ? (t.done+'/'+t.total+' 步') : '还没开始';
+      var recent = (t.recent||[]).map(function(r){ return '<div class="sub">'+esc(r.time)+' '+esc(r.text)+'</div>'; }).join('');
+      return '<div class="tkrow"><span class="nm">'+esc(t.name)+'</span><div class="bar"><i style="width:'+pct+'%"></i></div>'
+        + '<span class="mut">'+sub+'</span><div style="width:100%">'+recent+'</div></div>';
+    }).join('');
+    var fl = document.getElementById('freeList');
+    if(!d.free_recent || !d.free_recent.length){ fl.innerHTML = '<div class="mut">没有未挂任务的记录。</div>'; }
+    else fl.innerHTML = d.free_recent.map(function(e){
+      return '<div class="entry"><span class="t">'+esc(e.date)+' '+esc(e.time)+'</span><div class="c">'+esc(e.text)+'</div></div>';
+    }).join('');
+  });
+}
+function loadRecent(){
+  api('/api/jilu/recent?days=7').then(function(d){
+    var el = document.getElementById('recentList');
+    if(!d.days || !d.days.length){ el.innerHTML = '<div class="mut">还没有记录。</div>'; }
+    else el.innerHTML = d.days.map(function(x){
+      return '<div class="dayrow" onclick="openDay(\''+esc(x.date)+'\')"><span class="d">'+esc(x.date)+' '+esc(x.weekday)+'</span><span class="n">'+x.count+' 条 ▸</span></div>';
+    }).join('');
+  });
+  api('/api/jilu/stats?days=30').then(function(s){
+    var box = document.getElementById('statBox');
+    var html = '<div class="mut">共 '+s.total+' 条记录，覆盖 '+s.days_with_log+' 天</div>';
+    if(s.tools && s.tools.length){
+      html += '<h3 style="font-size:13px;margin:10px 0 4px">用了什么</h3><div class="meta">';
+      html += s.tools.map(function(t){ return '<span class="chip tool">🔧'+esc(t.tool)+' ×'+t.count+'</span>'; }).join('');
+      html += '</div>';
+    }
+    if(s.tags && s.tags.length){
+      html += '<h3 style="font-size:13px;margin:10px 0 4px">标签</h3><div class="meta">';
+      html += s.tags.map(function(t){ return '<span class="chip">#'+esc(t.tag)+' ×'+t.count+'</span>'; }).join('');
+      html += '</div>';
+    }
+    box.innerHTML = html;
+  });
+}
+function openDay(date){
+  curDate = date;
+  api('/api/jilu/day?date='+encodeURIComponent(date)).then(function(d){
+    document.getElementById('dayTitle').textContent = d.date + ' ' + (d.weekday||'');
+    renderEntries(d.entries);
+    renderSteps(d.steps);
+    sw('today');
+  });
+}
+function loadSummary(){
+  var today = new Date();
+  var s = new Date(today); s.setDate(today.getDate()-6);
+  var pad = function(n){ return (n<10?'0':'')+n; };
+  var fmt = function(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); };
+  document.getElementById('startDate').value = fmt(s);
+  document.getElementById('endDate').value = fmt(today);
+  api('/api/jilu/summaries').then(function(d){
+    var el = document.getElementById('sumList');
+    if(!d.list || !d.list.length){ el.innerHTML = '<div class="mut">还没有生成的总结。</div>'; return; }
+    el.innerHTML = d.list.map(function(x){
+      return '<div class="dayrow"><span class="d">'+esc(x.title)+'</span><span class="n">'+esc(x.mtime)+'</span></div>';
+    }).join('');
+  });
+}
+function sum(mode){
+  var start = document.getElementById('startDate').value;
+  var end = document.getElementById('endDate').value;
+  if(!start || !end){ showMsg('选一下日期范围', true); return; }
+  var m = document.getElementById('sumMsg');
+  m.textContent = '生成中…'; m.className='msg'; m.classList.remove('hidden');
+  api('/api/jilu/summarize', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({start:start, end:end, mode:mode})})
+    .then(function(d){
+      if(!d.ok){ m.textContent = d.msg||'生成失败'; m.className='msg err'; return; }
+      m.textContent = '已生成：' + (d.path||d.title||'');
+      m.className = 'msg';
+      loadSummary();
+    });
+}
+loadToday();
+</script>
+</body>
+</html>
