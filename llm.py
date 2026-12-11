@@ -91,6 +91,17 @@ class LLMRouter:
         # 对 max_tokens ≥ 该阈值的调用，翻倍重试一次；短调用（如 30 token 分类）不重试。
         self.length_retry_min = int(ENV.get("MODEL_LENGTH_RETRY_MIN", "400"))
         self.length_retry_cap = int(ENV.get("MODEL_LENGTH_RETRY_CAP", "8000"))
+        # 硅基流动（SiliconFlow）：国内直连，兼容 OpenAI 协议，一个 key 调多个开源旗舰。
+        # 复用向量用的 EMBED_API_KEY（若没单独配 SF_API_KEY），避免多配一份密钥。
+        self.sf_key = (ENV.get("SF_API_KEY") or ENV.get("SILICONFLOW_API_KEY")
+                       or ENV.get("EMBED_API_KEY") or "")
+        self.sf_url = (ENV.get("SF_BASE_URL") or ENV.get("EMBED_BASE_URL")
+                       or "https://api.siliconflow.cn/v1").rstrip("/")
+        # 默认用性价比高的开源旗舰；可用 SF_MODELS 覆盖（逗号分隔，按优先级）
+        self.sf_models = [m.strip() for m in ENV.get(
+            "SF_MODELS",
+            "Qwen/Qwen2.5-72B-Instruct,deepseek-ai/DeepSeek-V3"
+        ).split(",") if m.strip()]
         self.client = httpx.Client(timeout=120)
 
     def _call(self, base, key, model, messages, max_tokens, glm=False, temperature=None):
@@ -146,6 +157,9 @@ class LLMRouter:
         if s["deepseek"]:  # 设置页关掉 DeepSeek 后，付费通道直接跳过
             order += [("ds", self.main_model if tier == "main" else self.router_model)]
         order += [("glm", m) for m in self.glm_models]
+        # 硅基流动兜底：国内直连稳定，且一个 key 能调多个开源旗舰（Qwen/DeepSeek-V3等）。
+        # 放在最后，前面的通道都不可用时才用，避免改变既有行为。
+        order += [("sf", m) for m in self.sf_models]
 
         last_err = None
         for prov, model in order:
@@ -154,6 +168,10 @@ class LLMRouter:
                     if not self.ds_key:
                         continue
                     out = self._call(self.ds_url, self.ds_key, model, messages, max_tokens)
+                elif prov == "sf":
+                    if not self.sf_key:
+                        continue
+                    out = self._call(self.sf_url, self.sf_key, model, messages, max_tokens)
                 else:
                     if not self.glm_key:
                         continue
@@ -165,6 +183,26 @@ class LLMRouter:
                 log_fail(prov, model, tier, e)  # 记下为什么降级
                 continue
         return "[模型调用失败] %s" % last_err
+
+    def chat_sf(self, prompt, system=None, max_tokens=1500, model=None):
+        """强制走硅基流动（小说功能用：国内直连稳、便宜、支持长上下文）。
+
+        失败时回落到标准降级链，保证不会因为单个通道挂掉就整页不可用。
+        """
+        if not self.sf_key:
+            return self.chat(prompt, system=system, tier="main", max_tokens=max_tokens)
+        model = model or self.sf_models[0]
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+        try:
+            out = self._call(self.sf_url, self.sf_key, model, messages, max_tokens)
+            log_usage("sf", model, "novel")
+            return out
+        except Exception as e:
+            log_fail("sf", model, "novel", e)
+            return self.chat(prompt, system=system, tier="main", max_tokens=max_tokens)
 
     def chat(self, prompt, system=None, tier="router", max_tokens=800):
         messages = []

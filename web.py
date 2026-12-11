@@ -1490,3 +1490,96 @@ def novel_foreshadow_set(request: Request, body: dict):
     if err:
         return JSONResponse({"ok": False, "err": err})
     return {"ok": True, "msg": msg}
+
+
+# ---- P0/P1：起名、情节摘要、抽卡、脑洞/简介 ----
+
+@app.get("/api/novel/name/kinds")
+def novel_name_kinds(request: Request):
+    require(request)
+    return {"kinds": novel.NAME_KINDS}
+
+
+@app.post("/api/novel/name/gen")
+def novel_name_gen(request: Request, body: dict):
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    kind = (body.get("kind") or "male").strip()
+    try:
+        count = int(body.get("count") or 10)
+    except Exception:
+        count = 10
+    extra = (body.get("extra") or "").strip()
+    names, err = novel.gen_names(u, book, kind, count, extra)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "names": names, "kind": kind}
+
+
+@app.get("/api/novel/summaries")
+def novel_summaries(request: Request):
+    u = require(request)
+    book = (request.query_params.get("book") or "").strip() or novel.current_book(u)
+    return {"list": novel.list_summaries(u, book), "book": book}
+
+
+@app.post("/api/novel/chapter/summary")
+def novel_chapter_summary(request: Request, body: dict):
+    """生成并保存本章情节点摘要（长期记忆）。"""
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    try:
+        volume = int(body.get("volume") or 1)
+        order = int(body.get("order") or 1)
+    except Exception:
+        raise HTTPException(400, "volume/order 必须是数字")
+    text, err = novel.gen_and_save_summary(u, book, volume, order)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "summary": text}
+
+
+@app.post("/api/novel/draw")
+def novel_draw(request: Request, body: dict):
+    """抽卡模式：同一提示生成多个候选回复。"""
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    prompt_text = (body.get("prompt") or "").strip()
+    try:
+        count = int(body.get("count") or 3)
+    except Exception:
+        count = 3
+    try:
+        max_tokens = int(body.get("max_tokens") or 1200)
+    except Exception:
+        max_tokens = 1200
+    cards, err = novel.draw_cards(u, book, prompt_text, count, max_tokens)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "cards": cards}
+
+
+@app.post("/api/novel/idea")
+def novel_idea(request: Request, body: dict):
+    """脑洞生成器。"""
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    gender = (body.get("gender") or "男频").strip()
+    genre = (body.get("genre") or "").strip()
+    trend = (body.get("trend") or "").strip()
+    text, err = novel.gen_idea(u, book, gender, genre, trend)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "text": text}
+
+
+@app.post("/api/novel/blurb")
+def novel_blurb(request: Request, body: dict):
+    """简介生成器。"""
+    u = require(request)
+    book = (body.get("book") or "").strip() or novel.current_book(u)
+    style_ref = (body.get("style_ref") or "").strip()
+    text, err = novel.gen_blurb(u, book, style_ref)
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "text": text}
