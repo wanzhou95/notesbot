@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>写小说</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--line:#e9ebf0;--line-2:#d9dde6;--tx:#171a23;--mut:#6b7280;--mut-2:#9aa1ad;--acc:#6d5ae6;--acc-600:#5a48d8;--acc-700:#4a3ac2;--acc-100:#efedfd;--acc-50:#f7f6fe;--ok:#16a34a;--ok-bg:#eefaf1;--ok-line:#bbf7d0;--err:#dc2626;--err-bg:#fdf0f0;--err-line:#fecaca;--r-sm:8px;--r-md:10px;--r-lg:14px;--sh-sm:0 1px 2px rgba(16,24,40,.04);--sh-md:0 1px 2px rgba(16,24,40,.04),0 8px 24px rgba(16,24,40,.06);--ease:cubic-bezier(.2,0,0,1)}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--tx);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.hd{position:sticky;top:0;background:rgba(255,255,255,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line);padding:13px 20px;display:flex;justify-content:space-between;align-items:center;z-index:5}
+.hd b{font-size:16px;letter-spacing:-.01em;font-weight:600}
+.hd a{color:var(--mut);text-decoration:none;font-size:13px}.hd a:hover{color:var(--acc)}
+.ver{font-size:11px;color:var(--mut-2);margin-left:8px;font-variant-numeric:tabular-nums}
+.wrap{max-width:760px;margin:0 auto;padding:18px 16px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px;margin-bottom:14px;box-shadow:var(--sh-sm)}
+.card h2{margin:0 0 12px;font-size:15px;font-weight:600}
+.inp{width:100%;border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;font-size:15px;font-family:inherit;resize:none;background:var(--card);color:var(--tx);transition:border-color .18s var(--ease),box-shadow .18s var(--ease)}
+.inp:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-100)}
+.btn{background:var(--acc);color:#fff;border:0;border-radius:var(--r-md);padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer;transition:background .15s var(--ease)}
+.btn:hover{background:var(--acc-600)}
+.btn:active{transform:translateY(0) scale(.98)}
+.btn.ghost{background:var(--acc-100);color:var(--acc-600)}
+.btn.ghost:hover{background:var(--acc-50);color:var(--acc-700)}
+.btn:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row .grow{flex:1;min-width:0}
+.mut{color:var(--mut);font-size:13px}
+.msg{padding:12px 14px;border-radius:var(--r-md);margin-top:10px;font-size:14px;white-space:pre-wrap;background:var(--ok-bg);border:1px solid var(--ok-line);color:#166534}
+.msg.err{background:var(--err-bg);border-color:var(--err-line);color:#991b1b}
+.item{border-bottom:1px solid var(--line);padding:11px 2px;cursor:pointer;border-radius:8px;transition:background .15s var(--ease)}
+.item:last-child{border:0}
+.item:hover{background:var(--acc-50)}
+.item h3{margin:0 0 4px;font-size:15px;font-weight:600}
+.pchip{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:999px;padding:6px 14px;font-size:13px;line-height:1.5}
+.pchip small{color:var(--mut-2);font-size:11px;margin-left:3px}
+.upitem{border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px;margin-bottom:8px;background:var(--card)}
+.upitem .nm{font-size:13px;word-break:break-all;font-weight:500}
+.upitem .acts{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.upitem .acts button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 12px;font-size:13px;cursor:pointer;color:var(--acc);transition:all .15s var(--ease)}
+.upitem .acts button:hover{background:var(--acc-50);border-color:var(--acc)}
+.icpfoot{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 9px;padding:18px 0 0;font-size:12px;line-height:1.9;color:var(--mut-2);text-align:center}
+.icpfoot a{color:var(--mut);text-decoration:none;word-break:break-all}.icpfoot a:hover{color:var(--acc);text-decoration:underline}
+.icpfoot .sep{color:var(--line-2);user-select:none}
+.icpfoot img{height:16px;width:auto;vertical-align:-3px;margin-right:4px}
+@media (max-width:420px){.icpfoot{font-size:11px;gap:0 6px;padding-top:14px}}
+</style>
+</head>
+<body>
+<div class="hd"><b>✍️ 写小说</b><span><a href="/">← 回知识库</a><span class="ver">v1</span></span></div>
+<div class="wrap">
+
+  <div class="card">
+    <div class="mut" style="margin-bottom:10px">按「书 → 人物/世界观/剧情 → 章节」管理。数据是 Markdown，Obsidian 里可见；正文不进检索，设定卡会自动进检索。</div>
+    <div class="row">
+      <select id="nvbook" class="inp grow" style="font-size:14px" onchange="novelSwitch()"></select>
+      <button class="btn ghost" onclick="novelNewBook()">＋新建书</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input id="nvbkname" class="inp grow" placeholder="书名">
+      <input id="nvbkgenre" class="inp grow" placeholder="题材（可选，如 玄幻）">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="nvbksum" class="inp grow" placeholder="一句话简介（可选）">
+      <button class="btn" onclick="novelCreateBook()">创建</button>
+    </div>
+    <div id="nvmsg" class="msg" style="display:none"></div>
+  </div>
+
+  <div class="card">
+    <h2>卡片</h2>
+    <div class="row">
+      <span class="mut" style="white-space:nowrap">类型</span>
+      <select id="nvkind" class="inp grow" style="font-size:14px" onchange="novelLoadCards()">
+        <option value="character">人物</option>
+        <option value="faction">势力</option>
+        <option value="place">地点</option>
+        <option value="item">物品</option>
+        <option value="plot">剧情</option>
+      </select>
+      <button class="btn ghost" onclick="novelNewCard()">＋新建卡</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="nvcgen" class="inp grow" placeholder="AI 生成：一句话设定，如「一个被灭门的剑客，外冷内热」" onkeydown="if(event.key==='Enter')novelGenCard()">
+      <button class="btn ghost" onclick="novelGenCard()">✨ AI 生成</button>
+    </div>
+    <div id="nvcardform" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+      <input id="nvcname" class="inp" placeholder="名字（必填）" style="margin-bottom:8px">
+      <div id="nvcflds"></div>
+      <textarea id="nvcbody" class="inp" rows="3" placeholder="简介/正文（可选）"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" onclick="novelSaveCard()">保存卡片</button>
+        <button class="btn ghost" onclick="novelCardForm(false)">取消</button>
+      </div>
+    </div>
+    <div id="nvclist" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h2>设定</h2>
+    <div class="row">
+      <select id="nvsetting" class="inp grow" style="font-size:14px" onchange="novelLoadSetting()">
+        <option value="world-setting.md">世界观</option>
+        <option value="genre-setting.md">题材设定</option>
+        <option value="writing-style.md">写作风格</option>
+      </select>
+      <button class="btn ghost" onclick="novelSaveSetting()">保存设定</button>
+    </div>
+    <textarea id="nvsettingbody" class="inp" rows="6" placeholder="（先选一本书，这里编辑该书的设定，AI 写章节时会自动带上）" style="margin-top:8px"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>章节</h2>
+    <div class="row">
+      <input id="nvchtitle" class="inp grow" placeholder="章节标题（回车新建）" onkeydown="if(event.key==='Enter')novelNewChapter()">
+      <button class="btn" onclick="novelNewChapter()">＋新章节</button>
+    </div>
+    <div id="nvchlist" style="margin-top:10px"></div>
+    <div id="nvchform" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+      <div class="mut" id="nvchmeta" style="margin-bottom:8px"></div>
+      <textarea id="nvchbody" class="inp" rows="14" placeholder="正文…"></textarea>
+      <div class="row" style="margin-top:8px">
+        <input id="nvchinst" class="inp grow" placeholder="AI 续写要求（可选，如「两人在擂台上的赛前对话」）">
+        <button class="btn ghost" onclick="novelWriteChapter(event)">✨ AI 续写</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn ghost" onclick="novelPolish()">🧹 去 AI 味</button>
+        <span class="mut" style="font-size:12px">润色结果会替换下方正文，先看效果再保存</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <select id="nvchstatus" class="inp grow">
+          <option value="drafting">写作中</option>
+          <option value="done">已完成</option>
+          <option value="revised">已修订</option>
+          <option value="outline">大纲</option>
+        </select>
+        <button class="btn" onclick="novelSaveChapter()">保存章节</button>
+        <button class="btn ghost" onclick="novelChForm(false)">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>工具</h2>
+    <div class="row">
+      <button class="btn ghost" onclick="novelGraph()">🕸 人物关系网</button>
+      <button class="btn ghost" onclick="novelCheck()">🔍 一致性检查</button>
+      <button class="btn ghost" onclick="novelForeshadows()">🎯 伏笔</button>
+    </div>
+    <div id="nvgraph" style="margin-top:10px"></div>
+    <div id="nvforeshadow" style="margin-top:10px"></div>
+    <div id="nvcheck" class="msg" style="display:none"></div>
+  </div>
+
+  <footer class="icpfoot">
+    <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">闽ICP备2026018624号-2</a>
+    <span class="sep" aria-hidden="true">·</span>
+    <a href="https://beian.mps.gov.cn/#/query/webSearch?code=35092102000227" target="_blank" rel="noreferrer"><img src="/beian-ico" alt="" onerror="this.remove()">闽公网安备35092102000227号</a>
+  </footer>
+</div>
+
+<script>
+window.api = function(url, opts){
+  opts = opts || {};
+  return fetch(url, opts).then(function(r){
+    if(r.status === 401){ location.href = '/'; throw new Error('unauthorized'); }
+    return r.json();
+  });
+};
+window.escapeHtml = function(s){
+  return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
+  });
+};
+window.escAttr = function(s){
+  return String(s == null ? '' : s).replace(/[\\'"<>&]/g, function(c){
+    return {'\\':'\\\\','"':'&quot;',"'":'&#39;','<':'&lt;','>':'&gt;','&':'&amp;'}[c];
+  });
+};
+
+window.nvBook = '';
+window.nvKind = 'character';
+window.nvCardFields = {
+  character: ['camp', 'desire', 'traits', 'power', 'faction'],
+  faction: ['ideal', 'leader', 'place'],
+  place: ['desc', 'faction'],
+  item: ['desc', 'owner'],
+  plot: ['kind']
+};
+window.nvFieldLabels = {
+  character: {camp:'身份/阵营', desire:'核心欲望', traits:'性格特征(逗号分隔)', power:'境界/实力', faction:'所属势力'},
+  faction: {ideal:'理念/目标', leader:'核心人物', place:'地理位置'},
+  place: {desc:'描述', faction:'所属势力'},
+  item: {desc:'描述', owner:'归属'},
+  plot: {kind:'类型(main/sub/foreshadow)'}
+};
+window.novelMsg = function(t, err){
+  var o = document.getElementById('nvmsg');
+  o.style.display = t ? 'block' : 'none';
+  o.className = 'msg' + (err ? ' err' : '');
+  o.textContent = t || '';
+};
+window.novelLoadBooks = function(){
+  api('/api/novel/books').then(function(d){
+    var sel = document.getElementById('nvbook');
+    window.nvBook = d.current || '';
+    var opts = '<option value="">（先新建或选一本书）</option>';
+    (d.list || []).forEach(function(b){
+      opts += '<option value="' + escAttr(b.name) + '"' + (b.name === d.current ? ' selected' : '') + '>'
+        + escapeHtml(b.title + (b.genre ? ' · ' + b.genre : '')) + '</option>';
+    });
+    sel.innerHTML = opts;
+    if(window.nvBook){ novelLoadCards(); novelLoadChapters(); novelLoadSetting(); }
+    else { document.getElementById('nvclist').innerHTML = ''; document.getElementById('nvchlist').innerHTML = ''; }
+  }).catch(function(){ novelMsg('加载书籍失败', true); });
+};
+window.novelSwitch = function(){
+  var v = document.getElementById('nvbook').value;
+  if(!v){ return; }
+  api('/api/novel/book/switch', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({book:v})})
+    .then(function(d){
+      if(d.ok){ window.nvBook = d.book; novelLoadCards(); novelLoadChapters(); novelLoadSetting(); }
+      else { novelMsg(d.err || '切换失败', true); }
+    });
+};
+window.novelCreateBook = function(){
+  var name = document.getElementById('nvbkname').value.trim();
+  if(!name){ novelMsg('书名不能为空', true); return; }
+  var body = {name:name, genre:document.getElementById('nvbkgenre').value.trim(),
+              summary:document.getElementById('nvbksum').value.trim()};
+  api('/api/novel/book/new', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(function(d){
+      if(d.ok){
+        novelMsg('已创建《' + name + '》');
+        document.getElementById('nvbkname').value = '';
+        document.getElementById('nvbkgenre').value = '';
+        document.getElementById('nvbksum').value = '';
+        novelLoadBooks();
+      } else { novelMsg(d.err || '创建失败', true); }
+    });
+};
+window.novelNewBook = function(){
+  document.getElementById('nvbkname').focus();
+};
+window.novelLoadCards = function(){
+  var kind = document.getElementById('nvkind').value;
+  window.nvKind = kind;
+  api('/api/novel/cards?kind=' + kind + '&book=' + encodeURIComponent(window.nvBook || '')).then(function(d){
+    var box = document.getElementById('nvclist');
+    if(!d.list.length){ box.innerHTML = '<div class="mut">还没有卡片，点「＋新建卡」</div>'; return; }
+    var fields = window.nvCardFields[kind] || [];
+    var labels = window.nvFieldLabels[kind] || {};
+    box.innerHTML = d.list.map(function(c){
+      var extra = fields.map(function(f){
+        var v = c[f];
+        var txt = Array.isArray(v) ? v.join('、') : (v || '');
+        return txt ? ('<div class="mut" style="font-size:12px">' + escapeHtml((labels[f]||f) + '：' + txt) + '</div>') : '';
+      }).join('');
+      return '<div class="item"><h3>' + escapeHtml(c.title || c.name) + '</h3>' + extra + '</div>';
+    }).join('');
+  });
+};
+window.novelNewCard = function(){
+  if(!window.nvBook){ novelMsg('先新建或选一本书', true); return; }
+  var kind = window.nvKind;
+  var fields = window.nvCardFields[kind] || [];
+  var labels = window.nvFieldLabels[kind] || {};
+  var html = '';
+  fields.forEach(function(f){
+    html += '<input class="inp" data-f="' + f + '" placeholder="' + escapeHtml(labels[f] || f) + '" style="margin-bottom:8px">';
+  });
+  document.getElementById('nvcflds').innerHTML = html;
+  document.getElementById('nvcname').value = '';
+  document.getElementById('nvcbody').value = '';
+  novelCardForm(true);
+};
+window.novelCardForm = function(show){
+  document.getElementById('nvcardform').style.display = show ? 'block' : 'none';
+};
+window.novelSaveCard = function(){
+  var name = document.getElementById('nvcname').value.trim();
+  if(!name){ novelMsg('名字不能为空', true); return; }
+  var body = {book:window.nvBook, kind:window.nvKind, title:name,
+              body:document.getElementById('nvcbody').value};
+  var inputs = document.querySelectorAll('#nvcflds input[data-f]');
+  inputs.forEach(function(inp){
+    var f = inp.getAttribute('data-f');
+    var v = inp.value.trim();
+    if(f === 'traits' && v){ body.traits = v.split(/[,，、]/).map(function(x){return x.trim();}).filter(Boolean); }
+    else if(v){ body[f] = v; }
+  });
+  api('/api/novel/card/new', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(function(d){
+      if(d.ok){ novelMsg('卡片已保存'); novelCardForm(false); novelLoadCards(); }
+      else { novelMsg(d.err || '保存失败', true); }
+    });
+};
+window.novelLoadChapters = function(){
+  api('/api/novel/chapters?book=' + encodeURIComponent(window.nvBook || '')).then(function(d){
+    var box = document.getElementById('nvchlist');
+    if(!d.list.length){ box.innerHTML = '<div class="mut">还没有章节，输入标题回车新建</div>'; return; }
+    box.innerHTML = d.list.map(function(c){
+      return '<div class="item" onclick="novelOpenChapter(' + c.volume + ',' + c.order + ')">'
+        + '<h3>' + escapeHtml('第' + c.volume + '卷·' + c.order + ' ' + c.title) + '</h3>'
+        + '<div class="mut" style="font-size:12px">状态：' + escapeHtml(c.status) + (c.summary ? ' · ' + escapeHtml(c.summary) : '') + '</div>'
+        + '</div>';
+    }).join('');
+  });
+};
+window.novelNewChapter = function(){
+  if(!window.nvBook){ novelMsg('先新建或选一本书', true); return; }
+  var title = document.getElementById('nvchtitle').value.trim();
+  if(!title){ novelMsg('章节标题不能为空', true); return; }
+  api('/api/novel/chapter/new', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({book:window.nvBook, title:title})})
+    .then(function(d){
+      if(d.ok){
+        document.getElementById('nvchtitle').value = '';
+        novelMsg('已新建章节'); novelLoadChapters();
+        novelOpenChapter(d.chapter.volume, d.chapter.order);
+      } else { novelMsg(d.err || '新建失败', true); }
+    });
+};
+window.novelOpenChapter = function(volume, order){
+  api('/api/novel/chapter?volume=' + volume + '&order=' + order + '&book=' + encodeURIComponent(window.nvBook || '')).then(function(d){
+    if(!d.ok){ novelMsg(d.err || '读取失败', true); return; }
+    var c = d.chapter;
+    window.nvChVol = volume; window.nvChOrder = order;
+    document.getElementById('nvchmeta').textContent = '第' + c.volume + '卷·第' + c.order + '章 ' + c.title;
+    document.getElementById('nvchbody').value = c.body || '';
+    document.getElementById('nvchstatus').value = c.status || 'drafting';
+    novelChForm(true);
+  });
+};
+window.novelChForm = function(show){
+  document.getElementById('nvchform').style.display = show ? 'block' : 'none';
+};
+window.novelSaveChapter = function(){
+  var body = {book:window.nvBook, volume:window.nvChVol, order:window.nvChOrder,
+              body:document.getElementById('nvchbody').value,
+              status:document.getElementById('nvchstatus').value};
+  api('/api/novel/chapter/save', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(function(d){
+      if(d.ok){ novelMsg('章节已保存'); novelLoadChapters(); }
+      else { novelMsg(d.err || '保存失败', true); }
+    });
+};
+window.novelWriteChapter = function(ev){
+  if(!window.nvBook || !window.nvChVol){ novelMsg('先打开一个章节', true); return; }
+  var inst = document.getElementById('nvchinst').value.trim();
+  var btn = ev && ev.target;
+  if(btn){ btn.disabled = true; btn.textContent = '写作中…'; }
+  var body = {book:window.nvBook, volume:window.nvChVol, order:window.nvChOrder, instruction:inst};
+  api('/api/novel/chapter/write', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(function(d){
+      if(btn){ btn.disabled = false; btn.textContent = '✨ AI 续写'; }
+      if(d.ok){
+        document.getElementById('nvchbody').value = d.body;
+        document.getElementById('nvchinst').value = '';
+        novelMsg('已续写，请检查后保存');
+      } else { novelMsg(d.err || '续写失败', true); }
+    })
+    .catch(function(){
+      if(btn){ btn.disabled = false; btn.textContent = '✨ AI 续写'; }
+      novelMsg('续写失败，请重试', true);
+    });
+};
+window.novelGenCard = function(){
+  if(!window.nvBook){ novelMsg('先新建或选一本书', true); return; }
+  var hint = document.getElementById('nvcgen').value.trim();
+  if(!hint){ novelMsg('先输入一句话设定', true); return; }
+  var kind = window.nvKind;
+  var body = {book:window.nvBook, kind:kind, hint:hint};
+  api('/api/novel/card/gen', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(function(d){
+      if(!d.ok){ novelMsg(d.err || '生成失败', true); return; }
+      var c = d.card;
+      document.getElementById('nvcgen').value = '';
+      document.getElementById('nvcname').value = c.title || '';
+      document.getElementById('nvcbody').value = c.body || c.summary || '';
+      var inputs = document.querySelectorAll('#nvcflds input[data-f]');
+      inputs.forEach(function(inp){
+        var f = inp.getAttribute('data-f');
+        var v = c[f];
+        if(Array.isArray(v)){ v = v.join('、'); }
+        inp.value = v || '';
+      });
+      novelCardForm(true);
+      novelMsg('已生成，检查后可保存');
+    });
+};
+window.novelLoadSetting = function(){
+  if(!window.nvBook){ return; }
+  var name = document.getElementById('nvsetting').value;
+  api('/api/novel/settings?book=' + encodeURIComponent(window.nvBook)).then(function(d){
+    if(d.settings){
+      var map = {'world-setting.md': d.settings.world, 'genre-setting.md': d.settings.genre_note, 'writing-style.md': d.settings.style};
+      document.getElementById('nvsettingbody').value = map[name] || '';
+    }
+  });
+};
+window.novelSaveSetting = function(){
+  if(!window.nvBook){ novelMsg('先新建或选一本书', true); return; }
+  var name = document.getElementById('nvsetting').value;
+  var body = {book:window.nvBook, name:name, body:document.getElementById('nvsettingbody').value};
+  api('/api/novel/settings/save', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(function(d){
+      if(d.ok){ novelMsg('设定已保存'); }
+      else { novelMsg(d.err || '保存失败', true); }
+    });
+};
+window.novelGraph = function(){
+  if(!window.nvBook){ novelMsg('先新建或选一本书', true); return; }
+  api('/api/novel/graph?book=' + encodeURIComponent(window.nvBook)).then(function(d){
+    var box = document.getElementById('nvgraph');
+    var g = d.graph;
+    if(!g.nodes.length){ box.innerHTML = '<div class="mut">还没有人物卡</div>'; return; }
+    var lines = [];
+    lines.push('<div class="mut" style="margin-bottom:8px">人物 ' + g.nodes.length + ' 个</div>');
+    g.nodes.forEach(function(n){
+      lines.push('<div class="pchip" style="margin:3px">' + escapeHtml(n.id)
+        + (n.camp ? ' <small>' + escapeHtml(n.camp) + '</small>' : '')
+        + (n.faction ? ' <small>@' + escapeHtml(n.faction) + '</small>' : '') + '</div>');
+    });
+    lines.push('<div class="mut" style="margin:10px 0 6px">关系 ' + g.edges.length + ' 条</div>');
+    g.edges.forEach(function(e){
+      var mark = e.type === 'faction' ? '∈' : '—';
+      lines.push('<div class="mut" style="font-size:12px">' + escapeHtml(e.source) + ' ' + mark + ' ' + escapeHtml(e.target)
+        + (e.exists === false ? ' <span style="color:#dc2626">（未建卡）</span>' : '') + '</div>');
+    });
+    box.innerHTML = lines.join('');
+  });
+};
+window.novelCheck = function(){
+  if(!window.nvBook){ novelMsg('先新建或选一本书', true); return; }
+  var box = document.getElementById('nvcheck');
+  box.style.display = 'block';
+  box.className = 'msg';
+  box.textContent = '检查中…（需要一点时间）';
+  api('/api/novel/check', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({book:window.nvBook})})
+    .then(function(d){
+      if(d.ok){
+        box.style.whiteSpace = 'pre-wrap';
+        box.textContent = d.report;
+      } else { box.textContent = d.err || '检查失败'; box.className = 'msg err'; }
+    })
+    .catch(function(){ box.textContent = '检查失败，请重试'; box.className = 'msg err'; });
+};
+window.novelPolish = function(){
+  if(!window.nvBook || !window.nvChVol){ novelMsg('先打开一个章节', true); return; }
+  var box = document.getElementById('nvcheck');
+  box.style.display = 'block';
+  box.className = 'msg';
+  box.textContent = '润色中…（需要一点时间）';
+  var body = {book:window.nvBook, volume:window.nvChVol, order:window.nvChOrder};
+  api('/api/novel/chapter/polish', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(function(d){
+      if(d.ok){
+        document.getElementById('nvchbody').value = d.body;
+        box.textContent = '已润色，请检查后保存';
+      } else { box.textContent = d.err || '润色失败'; box.className = 'msg err'; }
+    })
+    .catch(function(){ box.textContent = '润色失败，请重试'; box.className = 'msg err'; });
+};
+window.novelForeshadows = function(){
+  if(!window.nvBook){ novelMsg('先新建或选一本书', true); return; }
+  var box = document.getElementById('nvforeshadow');
+  api('/api/novel/foreshadows?book=' + encodeURIComponent(window.nvBook)).then(function(d){
+    var open = d.list.filter(function(f){ return f.foreshadow_status !== 'closed'; });
+    var closed = d.list.filter(function(f){ return f.foreshadow_status === 'closed'; });
+    var lines = [];
+    lines.push('<div class="mut" style="margin-bottom:6px">未回收 ' + open.length + ' 条 · 已回收 ' + closed.length + ' 条</div>');
+    if(!open.length && !closed.length){
+      box.innerHTML = '<div class="mut">还没有伏笔卡。在「类型」选「剧情」，新建时类型填 foreshadow。</div>';
+      return;
+    }
+    open.forEach(function(f){
+      lines.push('<div class="upitem"><div class="nm">' + escapeHtml(f.title) + '</div>'
+        + '<div class="acts"><button onclick="novelRecoverForeshadow(\'' + escAttr(f.title) + '\', true)">✓ 回收</button></div></div>');
+    });
+    if(closed.length){
+      lines.push('<div class="mut" style="margin:8px 0 4px">已回收：</div>');
+      closed.forEach(function(f){
+        lines.push('<div class="upitem"><div class="nm">' + escapeHtml(f.title) + '</div>'
+          + '<div class="acts"><button onclick="novelRecoverForeshadow(\'' + escAttr(f.title) + '\', false)">↩ 重开</button></div></div>');
+      });
+    }
+    box.innerHTML = lines.join('');
+  });
+};
+window.novelRecoverForeshadow = function(name, closed){
+  if(!window.nvBook){ return; }
+  api('/api/novel/foreshadow/set', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({book:window.nvBook, name:name, closed:closed})})
+    .then(function(d){
+      if(d.ok){ novelMsg(d.msg); novelForeshadows(); }
+      else { novelMsg(d.err || '操作失败', true); }
+    });
+};
+
+window.onload = function(){
+  novelLoadBooks();
+};
+</script>
+</body>
+</html>
