@@ -460,7 +460,8 @@ def save_setting(user, book, name, body):
 #   Qwen3.6-35B / GLM-5.3 / Qwen3.8-27B 思考太久（40~74s）没放进选项；V4-Flash / Kimi-K2.6 超时。
 # id 是硅基流动的 model 名；label 给前端下拉显示。
 NOVEL_MODELS = [
-    ("deepseek-ai/DeepSeek-V3.2", "DeepSeek-V3.2 · 文笔好（推荐）"),
+    ("deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek-V4.1-Flash · 最快（推荐）"),
+    ("deepseek-ai/DeepSeek-V3.2", "DeepSeek-V3.2 · 文笔好"),
     ("deepseek-ai/DeepSeek-V4-Pro", "DeepSeek-V4-Pro · 最强（会思考，较慢）"),
     ("Qwen/Qwen2.5-72B-Instruct", "通义千问 2.5-72B · 快稳"),
     ("deepseek-ai/DeepSeek-V3", "DeepSeek-V3 · 老牌稳"),
