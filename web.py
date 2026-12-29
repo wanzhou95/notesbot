@@ -1339,7 +1339,9 @@ def novel_page(request: Request):
 def novel_books(request: Request):
     u = require(request)
     return {"list": novel.list_books(u), "current": novel.current_book(u),
-            "kinds": list(novel.KIND_DIR.keys())}
+            "kinds": list(novel.KIND_DIR.keys()),
+            "models": [{"id": i, "label": l} for i, l in novel.NOVEL_MODELS],
+            "default_model": novel.DEFAULT_MODEL}
 
 
 @app.post("/api/novel/book/new")
@@ -1453,7 +1455,8 @@ def novel_card_gen(request: Request, body: dict):
     book = (body.get("book") or "").strip() or novel.current_book(u)
     kind = (body.get("kind") or "character").strip()
     hint = (body.get("hint") or "").strip()
-    d, err = novel.gen_card(u, book, kind, hint)
+    model = (body.get("model") or "").strip()
+    d, err = novel.gen_card(u, book, kind, hint, model=model)
     if err:
         return JSONResponse({"ok": False, "err": err})
     return {"ok": True, "card": d, "book": book}
@@ -1469,7 +1472,8 @@ def novel_chapter_write(request: Request, body: dict):
     except Exception:
         raise HTTPException(400, "volume/order 必须是数字")
     instruction = (body.get("instruction") or "").strip()
-    out, err = novel.write_chapter(u, book, volume, order, instruction)
+    model = (body.get("model") or "").strip()
+    out, err = novel.write_chapter(u, book, volume, order, instruction, model=model)
     if err:
         return JSONResponse({"ok": False, "err": err})
     return {"ok": True, "body": out}
@@ -1487,7 +1491,8 @@ def novel_chapter_context(request: Request, volume: int = 1, order: int = 1):
 def novel_check(request: Request, body: dict):
     u = require(request)
     book = (body.get("book") or "").strip() or novel.current_book(u)
-    report, err = novel.check_consistency(u, book)
+    model = (body.get("model") or "").strip()
+    report, err = novel.check_consistency(u, book, model=model)
     if err:
         return JSONResponse({"ok": False, "err": err})
     return {"ok": True, "report": report}
@@ -1509,7 +1514,8 @@ def novel_polish(request: Request, body: dict):
         order = int(body.get("order") or 1)
     except Exception:
         raise HTTPException(400, "volume/order 必须是数字")
-    out, err = novel.polish(u, book, volume, order)
+    model = (body.get("model") or "").strip()
+    out, err = novel.polish(u, book, volume, order, model=model)
     if err:
         return JSONResponse({"ok": False, "err": err})
     return {"ok": True, "body": out}
@@ -1552,7 +1558,8 @@ def novel_name_gen(request: Request, body: dict):
     except Exception:
         count = 10
     extra = (body.get("extra") or "").strip()
-    names, err = novel.gen_names(u, book, kind, count, extra)
+    model = (body.get("model") or "").strip()
+    names, err = novel.gen_names(u, book, kind, count, extra, model=model)
     if err:
         return JSONResponse({"ok": False, "err": err})
     return {"ok": True, "names": names, "kind": kind}
@@ -1575,7 +1582,8 @@ def novel_chapter_summary(request: Request, body: dict):
         order = int(body.get("order") or 1)
     except Exception:
         raise HTTPException(400, "volume/order 必须是数字")
-    text, err = novel.gen_and_save_summary(u, book, volume, order)
+    model = (body.get("model") or "").strip()
+    text, err = novel.gen_and_save_summary(u, book, volume, order, model=model)
     if err:
         return JSONResponse({"ok": False, "err": err})
     return {"ok": True, "summary": text}
@@ -1595,7 +1603,8 @@ def novel_draw(request: Request, body: dict):
         max_tokens = int(body.get("max_tokens") or 1200)
     except Exception:
         max_tokens = 1200
-    cards, err = novel.draw_cards(u, book, prompt_text, count, max_tokens)
+    model = (body.get("model") or "").strip()
+    cards, err = novel.draw_cards(u, book, prompt_text, count, max_tokens, model=model)
     if err:
         return JSONResponse({"ok": False, "err": err})
     return {"ok": True, "cards": cards}
@@ -1609,7 +1618,8 @@ def novel_idea(request: Request, body: dict):
     gender = (body.get("gender") or "男频").strip()
     genre = (body.get("genre") or "").strip()
     trend = (body.get("trend") or "").strip()
-    text, err = novel.gen_idea(u, book, gender, genre, trend)
+    model = (body.get("model") or "").strip()
+    text, err = novel.gen_idea(u, book, gender, genre, trend, model=model)
     if err:
         return JSONResponse({"ok": False, "err": err})
     return {"ok": True, "text": text}
@@ -1621,7 +1631,8 @@ def novel_blurb(request: Request, body: dict):
     u = require(request)
     book = (body.get("book") or "").strip() or novel.current_book(u)
     style_ref = (body.get("style_ref") or "").strip()
-    text, err = novel.gen_blurb(u, book, style_ref)
+    model = (body.get("model") or "").strip()
+    text, err = novel.gen_blurb(u, book, style_ref, model=model)
     if err:
         return JSONResponse({"ok": False, "err": err})
     return {"ok": True, "text": text}

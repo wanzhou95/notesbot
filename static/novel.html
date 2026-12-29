@@ -99,6 +99,10 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
       <button class="toolbtn" data-panel="p-draw" onclick="nvPanel('p-draw',this)"><span class="ic">🎲</span>抽卡 / 灵感</button>
       <button class="toolbtn" data-panel="p-check" onclick="nvPanel('p-check',this)"><span class="ic">🔍</span>检查 / 伏笔</button>
 
+      <div class="tree-group">AI 模型</div>
+      <select id="nvmodel" class="inp" style="font-size:13px;padding:8px 10px" onchange="nvPickModel(this.value)" title="写小说用哪个模型（硅基流动）"></select>
+      <div class="mut" style="font-size:11px;margin-top:5px;line-height:1.5">续写 / 润色 / 卡片 / 起名 / 抽卡 都用它</div>
+
       <div class="tree-group">书籍</div>
       <select id="nvbook" class="inp" style="font-size:13px;padding:8px 10px" onchange="novelSwitch()"></select>
       <div class="row" style="margin-top:6px">
@@ -317,6 +321,16 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
 <script>
 window.api = function(url, opts){
   opts = opts || {};
+  // 写小说页的所有 POST 自动带上当前选中的模型（后端白名单校验，不认识就落默认）
+  if(opts.method === 'POST' && url.indexOf('/api/novel/') === 0 && typeof opts.body === 'string'){
+    try{
+      var b = JSON.parse(opts.body);
+      if(b && typeof b === 'object' && !Array.isArray(b) && !b.model && window.nvModel){
+        b.model = window.nvModel;
+        opts = Object.assign({}, opts, {body: JSON.stringify(b)});
+      }
+    }catch(e){}
+  }
   return fetch(url, opts).then(function(r){
     if(r.status === 401){ location.href = '/'; throw new Error('unauthorized'); }
     return r.json();
@@ -373,8 +387,29 @@ window.novelMsg = function(t, err){
   o.className = 'msg' + (err ? ' err' : '');
   o.textContent = t || '';
 };
+window.nvModel = '';
+window.nvModels = [];
+window.nvInitModels = function(list, def){
+  window.nvModels = list || [];
+  var saved = '';
+  try { saved = localStorage.getItem('nv_model') || ''; } catch(e){}
+  var ok = window.nvModels.some(function(m){ return m.id === saved; });
+  window.nvModel = ok ? saved : (def || (window.nvModels[0] && window.nvModels[0].id) || '');
+  var sel = document.getElementById('nvmodel');
+  if(sel){
+    sel.innerHTML = window.nvModels.map(function(m){
+      return '<option value="' + escAttr(m.id) + '"' + (m.id === window.nvModel ? ' selected' : '') + '>'
+        + escapeHtml(m.label) + '</option>';
+    }).join('');
+  }
+};
+window.nvPickModel = function(v){
+  window.nvModel = v || '';
+  try { localStorage.setItem('nv_model', window.nvModel); } catch(e){}
+};
 window.novelLoadBooks = function(){
   api('/api/novel/books').then(function(d){
+    if(d.models && d.models.length){ nvInitModels(d.models, d.default_model); }
     var sel = document.getElementById('nvbook');
     window.nvBook = d.current || '';
     var opts = '<option value="">（先新建或选一本书）</option>';

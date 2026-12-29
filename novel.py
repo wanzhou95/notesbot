@@ -453,6 +453,27 @@ def save_setting(user, book, name, body):
 
 # ---------------- AI 辅助（惰性接 LLM，失败不崩页面） ----------------
 
+# ---------------- 可选模型（硅基流动） ----------------
+# 2026-12-30 在服务器实测（同一句「深夜，旧书店」写作用例）：
+#   V3.2  ~2s 短写 / ~6s 写 200 字，文笔最好；V4-Pro ~6s，带思考，最稳最强；
+#   Qwen2.5-72B  ~1s 短写 / ~7s 长写，稳；V3  ~1.5s，老牌；
+#   Qwen3.6-35B / GLM-5.3 / Qwen3.8-27B 思考太久（40~74s）没放进选项；V4-Flash / Kimi-K2.6 超时。
+# id 是硅基流动的 model 名；label 给前端下拉显示。
+NOVEL_MODELS = [
+    ("deepseek-ai/DeepSeek-V3.2", "DeepSeek-V3.2 · 文笔好（推荐）"),
+    ("deepseek-ai/DeepSeek-V4-Pro", "DeepSeek-V4-Pro · 最强（会思考，较慢）"),
+    ("Qwen/Qwen2.5-72B-Instruct", "通义千问 2.5-72B · 快稳"),
+    ("deepseek-ai/DeepSeek-V3", "DeepSeek-V3 · 老牌稳"),
+]
+DEFAULT_MODEL = NOVEL_MODELS[0][0]
+
+
+def _pick_model(model):
+    """白名单校验：不在列表里（或为空）就用默认，不信任前端传值。"""
+    m = (model or "").strip()
+    return m if any(m == row[0] for row in NOVEL_MODELS) else DEFAULT_MODEL
+
+
 def _llm():
     """惰性创建 LLM 客户端，避免 import 本模块就强依赖 httpx / 密钥。"""
     from llm import LLMRouter
@@ -488,7 +509,7 @@ def _card_full_text(user, book, kind, name):
     return {}, ""
 
 
-def gen_card(user, book, kind, hint):
+def gen_card(user, book, kind, hint, model=None):
     """给一句话设定，让 LLM 按 frontmatter 结构补全一张卡，返回结构化字段（不落盘）。"""
     if kind not in KIND_DIR:
         return None, "未知卡片类型"
@@ -505,9 +526,7 @@ def gen_card(user, book, kind, hint):
            "、".join("%s(%s)" % (f, labels.get(f, f)) for f in fields),
            hint.strip()[:400])
     )
-    raw = _llm().chat_messages(
-        [{"role": "user", "content": prompt}],
-        tier="router", max_tokens=600, models=["glm-4.7-flash"])
+    raw = _llm().chat_sf(prompt, max_tokens=600, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "生成失败，稍后重试"
     raw = _strip_fence(raw)
@@ -581,7 +600,7 @@ def chapter_context(user, book, volume, order, limit_chars=6000):
     return {"blocks": blocks, "text": text}
 
 
-def write_chapter(user, book, volume, order, instruction="", max_tokens=1500):
+def write_chapter(user, book, volume, order, instruction="", max_tokens=1500, model=None):
     """AI 续写/写正文：带上 chapter_context 召回，追加到本章正文后。返回追加后的全文。"""
     ch = get_chapter(user, book, volume, order)
     if not ch:
@@ -595,9 +614,7 @@ def write_chapter(user, book, volume, order, instruction="", max_tokens=1500):
         "请接着写下一段（自然衔接，不重复已有内容，500~800 字）："
         % (ctx["text"] or "（无）", ch["title"], (ch["body"] or "（空）")[-1500:])
     )
-    raw = _llm().chat_messages(
-        [{"role": "user", "content": prompt}],
-        tier="router", max_tokens=max_tokens, models=["glm-4.7-flash"])
+    raw = _llm().chat_sf(prompt, max_tokens=max_tokens, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "续写失败，稍后重试"
     new_body = (ch["body"] + "\n\n" + raw.strip()).strip()
@@ -607,7 +624,7 @@ def write_chapter(user, book, volume, order, instruction="", max_tokens=1500):
     return new_body, ""
 
 
-def check_consistency(user, book):
+def check_consistency(user, book, model=None):
     """五维一致性检查：时间线/人物关系/世界观/伏笔/能力等级。只出报告，不改正文。"""
     chs = list_chapters(user, book)
     if not chs:
@@ -630,9 +647,7 @@ def check_consistency(user, book):
         "每节列出「发现的问题」；没问题的维度写「暂未发现」。不要编造，只依据给的材料。"
         % (st["world"] or "（无）", char_sum or "（无）", plot_sum or "（无）", ch_sum)
     )
-    raw = _llm().chat_messages(
-        [{"role": "user", "content": prompt}],
-        tier="router", max_tokens=1200, models=["glm-4.7-flash"])
+    raw = _llm().chat_sf(prompt, max_tokens=1200, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "检查失败，稍后重试"
     return _strip_fence(raw).strip(), ""
@@ -668,7 +683,7 @@ def relations_graph(user, book):
 
 # ---------------- M3：去 AI 味 + 伏笔回收 ----------------
 
-def polish(user, book, volume, order, max_tokens=1500):
+def polish(user, book, volume, order, max_tokens=1500, model=None):
     """对某章正文做去 AI 味润色：清翻译腔/过度总结/对话同质化。返回润色后全文（不落盘，交用户定夺）。"""
     ch = get_chapter(user, book, volume, order)
     if not ch or not ch["body"].strip():
@@ -684,9 +699,7 @@ def polish(user, book, volume, order, max_tokens=1500):
         + (("写作风格：%s\n\n" % st["style"]) if st["style"] else "")
         + "正文：\n%s\n\n直接输出润色后的全文，不要解释。" % ch["body"]
     )
-    raw = _llm().chat_messages(
-        [{"role": "user", "content": prompt}],
-        tier="router", max_tokens=max_tokens, models=["glm-4.7-flash"])
+    raw = _llm().chat_sf(prompt, max_tokens=max_tokens, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "润色失败，稍后重试"
     return _strip_fence(raw).strip(), ""
@@ -781,7 +794,7 @@ def _parse_name_list(raw):
     return out
 
 
-def gen_names(user, book, kind, count=10, extra=""):
+def gen_names(user, book, kind, count=10, extra="", model=None):
     """起名：一次生成 count 个指定类型的名字。返回 (names:list, err)。"""
     if kind not in NAME_KINDS:
         return None, "未知名字类型"
@@ -812,7 +825,7 @@ def gen_names(user, book, kind, count=10, extra=""):
         % (count, NAME_KINDS[kind], _NAME_HINTS[kind], ctx,
            ("额外要求：%s\n" % extra) if extra else "")
     )
-    raw = _llm().chat_sf(prompt, max_tokens=800)
+    raw = _llm().chat_sf(prompt, max_tokens=800, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "生成失败，稍后重试"
     names = _parse_name_list(raw)
@@ -848,7 +861,7 @@ def _summary_path(user, book):
     return (d / SUMMARY_FILE) if d else None
 
 
-def chapter_summary(user, book, volume, order):
+def chapter_summary(user, book, volume, order, model=None):
     """用 AI 为本 chapter 生成一句话情节点摘要（不落盘）。返回 (text, err)。"""
     ch = get_chapter(user, book, volume, order)
     if not ch or not ch["body"].strip():
@@ -859,7 +872,7 @@ def chapter_summary(user, book, volume, order):
         "章节标题：%s\n正文：\n%s"
         % (ch["title"], ch["body"][:3000])
     )
-    raw = _llm().chat_sf(prompt, max_tokens=300)
+    raw = _llm().chat_sf(prompt, max_tokens=300, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "摘要生成失败"
     return _strip_fence(raw).strip().replace("\n", " "), ""
@@ -903,9 +916,9 @@ def list_summaries(user, book):
     return out
 
 
-def gen_and_save_summary(user, book, volume, order):
+def gen_and_save_summary(user, book, volume, order, model=None):
     """一步到位：生成并保存本章摘要。"""
-    text, err = chapter_summary(user, book, volume, order)
+    text, err = chapter_summary(user, book, volume, order, model=model)
     if err:
         return None, err
     _, err2 = save_summary(user, book, volume, order, text)
@@ -916,7 +929,7 @@ def gen_and_save_summary(user, book, volume, order):
 
 # ---- 抽卡模式（P1）----
 
-def draw_cards(user, book, prompt_text, count=3, max_tokens=1200):
+def draw_cards(user, book, prompt_text, count=3, max_tokens=1200, model=None):
     """抽卡：对同一个提示生成 count 个不同回复，供用户挑。
 
     靠 temperature 拉高多样性；逐个生成（不是并发），失败的不计入。
@@ -946,9 +959,8 @@ def draw_cards(user, book, prompt_text, count=3, max_tokens=1200):
         # temperature 逐次提高，拉开候选差异
         temp = 0.8 + i * 0.2
         try:
-            out = client.chat_messages(
-                [{"role": "user", "content": ctx + prompt_text}],
-                tier="main", max_tokens=max_tokens)
+            out = client.chat_sf(ctx + prompt_text, max_tokens=max_tokens,
+                                 model=_pick_model(model), temperature=temp)
         except Exception:
             out = None
         if out and not out.startswith("[模型调用失败]"):
@@ -960,7 +972,7 @@ def draw_cards(user, book, prompt_text, count=3, max_tokens=1200):
 
 # ---- 脑洞生成器 / 简介生成器（P1）----
 
-def gen_idea(user, book, gender="男频", genre="", trend=""):
+def gen_idea(user, book, gender="男频", genre="", trend="", model=None):
     """脑洞生成器：按男/女频 + 题材 + 市场趋势生成开书灵感。返回 (text, err)。"""
     prompt = (
         "你是网文选题策划。请为「%s」%s 生成 3 个有市场潜力的开书脑洞。\n"
@@ -970,13 +982,13 @@ def gen_idea(user, book, gender="男频", genre="", trend=""):
         % (gender or "男频", ("「%s」题材" % genre) if genre else "",
            ("当前市场趋势：%s\n" % trend) if trend else "")
     )
-    raw = _llm().chat_sf(prompt, max_tokens=1200)
+    raw = _llm().chat_sf(prompt, max_tokens=1200, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "生成失败，稍后重试"
     return _strip_fence(raw).strip(), ""
 
 
-def gen_blurb(user, book, style_ref=""):
+def gen_blurb(user, book, style_ref="", model=None):
     """简介生成器：根据本书资料生成简介，或仿写参考风格。返回 (text, err)。"""
     st = get_settings(user, book) if book else {}
     chars = list_cards(user, book, "character") if book else []
@@ -1010,7 +1022,7 @@ def gen_blurb(user, book, style_ref=""):
         % ("\n".join(parts),
            ("参考风格（仿写）：%s\n" % style_ref) if style_ref else "")
     )
-    raw = _llm().chat_sf(prompt, max_tokens=800)
+    raw = _llm().chat_sf(prompt, max_tokens=800, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "生成失败，稍后重试"
     return _strip_fence(raw).strip(), ""

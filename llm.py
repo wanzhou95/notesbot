@@ -184,9 +184,10 @@ class LLMRouter:
                 continue
         return "[模型调用失败] %s" % last_err
 
-    def chat_sf(self, prompt, system=None, max_tokens=1500, model=None):
+    def chat_sf(self, prompt, system=None, max_tokens=1500, model=None, temperature=None):
         """强制走硅基流动（小说功能用：国内直连稳、便宜、支持长上下文）。
 
+        model 由调用方指定（小说页下拉的选择）；temperature 用于抽卡拉开候选差异。
         失败时回落到标准降级链，保证不会因为单个通道挂掉就整页不可用。
         """
         if not self.sf_key:
@@ -197,7 +198,8 @@ class LLMRouter:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
         try:
-            out = self._call(self.sf_url, self.sf_key, model, messages, max_tokens)
+            out = self._call(self.sf_url, self.sf_key, model, messages, max_tokens,
+                             temperature=temperature)
             log_usage("sf", model, "novel")
             return out
         except Exception as e:
