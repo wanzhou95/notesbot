@@ -651,10 +651,11 @@ window.novelMakeSummary = function(){
 
 // ---------- 对话发送（核心） ----------
 window.novelSend = function(){
-  if(!window.nvBook){ novelMsg('先新建或选一本书', true); return; }
   var inst = document.getElementById('nvchinst').value.trim();
   if(!inst){ return; }
   var mode = document.getElementById('nvchatmode').value;
+  // 「只问不写」走通用问答，不依赖书籍/章节，没书也能问
+  if(mode !== 'ask' && !window.nvBook){ novelMsg('先新建或选一本书', true); return; }
   var box = document.getElementById('chatBox');
   // 去掉空状态
   var empty = box.querySelector('.chat-empty');
