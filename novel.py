@@ -12,7 +12,7 @@
   走 `storage.slugify`，并 `resolve()` + `startswith(root)` 双保险，拒绝越界。
 """
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import storage
@@ -22,6 +22,8 @@ from config import user_dir
 # ---------------- 常量 ----------------
 
 NOVEL_DIR = "08-小说创作"        # 与 config.CATEGORIES 对齐；改名前先改 config
+DAILY_DIR = "每日打字"           # 08-小说创作/每日打字/YYYY-MM/YYYY-MM-DD.md，与书无关
+DEFAULT_DAILY_GOAL = 3000        # 每日打字目标字数默认值（可调，存用户 state）
 
 # 每本书内部的固定子目录（新建书时生成，Obsidian 可见）
 BOOK_DIRS = ("设定", "人物", "势力", "地点", "物品",
@@ -178,6 +180,143 @@ def switch_book(user, book):
     st["novel_book"] = book
     storage.save_state(user, st)
     return book
+
+
+# ---------------- 每日打字 ----------------
+# 入口默认页：打开就是今天的打字文件，可直接打字、自动保存。
+# 字数口径与每晚日志一致：正文字符数，不含 frontmatter 和空白。
+
+def _today():
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    except Exception:
+        return date.today()
+
+
+def count_words(text):
+    """整份 Markdown 的字数：去掉 frontmatter，再去掉全部空白后数剩余字符。"""
+    _, body = tasks.split_fm(text or "")
+    return len(re.sub(r"\s+", "", body))
+
+
+def _count_body(body):
+    """编辑器正文（已不含 frontmatter）的字数，与 count_words 同口径。"""
+    return len(re.sub(r"\s+", "", body or ""))
+
+
+def _daily_goal(user):
+    try:
+        goal = int(storage.load_state(user).get("daily_goal") or 0)
+    except Exception:
+        goal = 0
+    return goal if 100 <= goal <= 50000 else DEFAULT_DAILY_GOAL
+
+
+def set_daily_goal(user, goal):
+    try:
+        goal = int(goal)
+    except Exception:
+        return None, "目标字数必须是数字"
+    if not 100 <= goal <= 50000:
+        return None, "目标字数要在 100–50000 之间"
+    st = storage.load_state(user)
+    st["daily_goal"] = goal
+    storage.save_state(user, st)
+    return goal, ""
+
+
+def _parse_daily_date(date_str):
+    if not (date_str or "").strip():
+        return _today()
+    try:
+        return datetime.strptime(date_str.strip(), "%Y-%m-%d").date()
+    except Exception:
+        return None
+
+
+def _daily_path(user, d):
+    return novel_root(user) / DAILY_DIR / d.strftime("%Y-%m") / (d.isoformat() + ".md")
+
+
+def _daily_fm(d):
+    return ("title: %s 每日打字\ndate: %s\ntype: daily-typing\ntags: [每日打字]"
+            % (d.isoformat(), d.isoformat()))
+
+
+def _daily_words_on(user, d):
+    p = _daily_path(user, d)
+    if not p.is_file():
+        return 0
+    try:
+        return count_words(p.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+
+
+def daily_streak(user, today=None):
+    """连续打字天数：按天往回数正文字数 > 0 的日子。
+    今天还没写时从昨天起数（当天没结束不算断），写了就把今天算进去。"""
+    today = today or _today()
+    d = today if _daily_words_on(user, today) > 0 else today - timedelta(days=1)
+    streak = 0
+    while streak < 3650 and _daily_words_on(user, d) > 0:
+        streak += 1
+        d -= timedelta(days=1)
+    return streak
+
+
+def _daily_view(user, d, body):
+    return {
+        "date": d.isoformat(),
+        "body": body,
+        "words": _count_body(body),
+        "goal": _daily_goal(user),
+        "streak": daily_streak(user),
+        "path": "%s/%s/%s/%s.md" % (NOVEL_DIR, DAILY_DIR,
+                                     d.strftime("%Y-%m"), d.isoformat()),
+    }
+
+
+def get_daily(user, date_str=""):
+    """取某天（默认今天）的打字正文；今天的文件不存在就建（空正文 + 文件头）。"""
+    d = _parse_daily_date(date_str)
+    if d is None:
+        return None, "日期格式不对（YYYY-MM-DD）"
+    if d > _today():
+        return None, "不能提前打未来的字"
+    p = _daily_path(user, d)
+    if not p.is_file():
+        if d != _today():
+            return _daily_view(user, d, ""), ""
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("---\n%s\n---\n\n" % _daily_fm(d), encoding="utf-8")
+        return _daily_view(user, d, ""), ""
+    _, body = _parse_fm(p)
+    return _daily_view(user, d, body.strip("\n")), ""
+
+
+def save_daily(user, date_str, body):
+    """保存某天正文，保留已有文件头（Obsidian 手改过也不丢）。"""
+    d = _parse_daily_date(date_str)
+    if d is None:
+        return None, "日期格式不对（YYYY-MM-DD）"
+    if d > _today():
+        return None, "不能提前打未来的字"
+    p = _daily_path(user, d)
+    raw = ""
+    if p.is_file():
+        try:
+            raw, _ = tasks.split_fm(p.read_text(encoding="utf-8"))
+        except Exception:
+            raw = ""
+    if not raw:
+        raw = _daily_fm(d)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    text = (body or "").rstrip()
+    p.write_text("---\n%s\n---\n\n%s\n" % (raw, text) if text
+                 else "---\n%s\n---\n\n" % raw, encoding="utf-8")
+    return _daily_view(user, d, text), ""
 
 
 # ---------------- 卡（人物/势力/地点/物品/剧情） ----------------

@@ -1335,6 +1335,33 @@ def novel_page(request: Request):
     return _html("novel.html")
 
 
+@app.get("/api/novel/daily")
+def novel_daily(request: Request):
+    u = require(request)
+    out, err = novel.get_daily(u, request.query_params.get("date") or "")
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "daily": out}
+
+
+@app.post("/api/novel/daily/save")
+def novel_daily_save(request: Request, body: dict):
+    u = require(request)
+    out, err = novel.save_daily(u, body.get("date") or "", body.get("body") or "")
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "daily": out}
+
+
+@app.post("/api/novel/daily/goal")
+def novel_daily_goal(request: Request, body: dict):
+    u = require(request)
+    goal, err = novel.set_daily_goal(u, body.get("goal"))
+    if err:
+        return JSONResponse({"ok": False, "err": err})
+    return {"ok": True, "goal": goal}
+
+
 @app.get("/api/novel/books")
 def novel_books(request: Request):
     u = require(request)
