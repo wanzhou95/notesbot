@@ -310,7 +310,28 @@ rag.SKIP_DIR_NAMES（按需）
 
 ---
 
-## 八、每次收工前自查
+## 八、用户只说「发布」时的动作
+
+当用户发「发布」（或「发一下」「帮我发布」）且没有其它说明时，理解为：
+**把本地所有未提交的改动提交 → 推送 GitHub → 按第二节 SOP 部署到服务器**。
+
+首选执行（已脚本化，等价于 2.4~2.6）：
+
+```bash
+python scripts/publish.py -m "<按本次改动写清提交信息>"
+python scripts/publish.py -m "..." --dry-run   # 先干跑看计划，不动任何东西
+```
+
+脚本依次做：列改动 → 拒绝敏感文件/跳过临时文件 → preflight（只放行 import 扩行误报）→ commit → push origin main → 只部署本地与服务器有差异的 `*.py` / `static/*` → 备份 `/srv/backup/app-before-publish-<ts>.tar.gz` → 唯一临时目录 + 双向 MD5 → install → 有 `.py` 变化才重启 → health / 已知路由 / 日志检查（失败自动回滚）→ server 分支只 add 本次文件并 push。
+
+- 服务器地址从本地 `.publish.json`（已 gitignore）或环境变量 `NOTESBOT_HOST` / `--host` 读，**不要把 IP 写进仓库**。
+- 仅本地临时文件会被跳过（`_smoke_`、`*.tmp`、`*.bak`、`~`、`*.orig`、`*.swp`）。
+- 有视频任务在跑时脚本会中止部署（先等队列空）；确认安全才用 `--force`。
+- 脚本失败或不在时，退回第二节 2.4~2.6 手动做；收尾照旧把结果追加到工作区 `.workbuddy\memory\YYYY-MM-DD.md`。
+
+---
+
+## 九、每次收工前自查
 
 - [ ] `git status` 里每个改动文件都是我有意改的
 - [ ] 没有整段删除别人的 import / 路由 / 常量项
