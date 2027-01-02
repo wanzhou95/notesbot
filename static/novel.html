@@ -70,6 +70,13 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
 .editor-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden;padding:14px 18px}
 .editor-wrap textarea{flex:1;font-size:15px;line-height:1.85;padding:14px 16px}
 .editor-bar{flex:none;padding-top:10px}
+/* ---------- 每日打字 ---------- */
+.daily-stats{flex:none;padding:12px 18px 0;background:var(--bg)}
+.daily-stats b{font-size:17px}
+.daily-bar{height:8px;border-radius:999px;background:var(--line);overflow:hidden;margin-top:9px}
+.daily-fill{height:100%;width:0;background:var(--acc);border-radius:999px;transition:width .25s var(--ease)}
+.daily-fill.done{background:var(--ok)}
+.daily-goal{width:84px;padding:5px 8px;font-size:13px;text-align:center}
 /* ---------- 窄屏 ---------- */
 @media (max-width:900px){
   .app{flex-direction:column;height:auto;min-height:100vh}
@@ -91,13 +98,18 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
     </div>
     <div class="side-body">
       <div class="tree-group">工具</div>
-      <button class="toolbtn on" data-panel="p-chat" onclick="nvPanel('p-chat',this)"><span class="ic">💬</span>写作对话</button>
+      <button class="toolbtn on" data-panel="p-daily" onclick="nvPanel('p-daily',this)"><span class="ic">⌨️</span>每日打字</button>
       <button class="toolbtn" data-panel="p-chapter" onclick="nvPanel('p-chapter',this)"><span class="ic">📖</span>章节正文</button>
+      <button class="toolbtn" data-panel="p-chat" onclick="nvPanel('p-chat',this)"><span class="ic">💬</span>写作对话</button>
       <button class="toolbtn" data-panel="p-card" onclick="nvPanel('p-card',this)"><span class="ic">👥</span>卡片管理</button>
       <button class="toolbtn" data-panel="p-setting" onclick="nvPanel('p-setting',this)"><span class="ic">🌍</span>世界观设定</button>
       <button class="toolbtn" data-panel="p-name" onclick="nvPanel('p-name',this)"><span class="ic">🏷</span>起名工具</button>
       <button class="toolbtn" data-panel="p-draw" onclick="nvPanel('p-draw',this)"><span class="ic">🎲</span>抽卡 / 灵感</button>
       <button class="toolbtn" data-panel="p-check" onclick="nvPanel('p-check',this)"><span class="ic">🔍</span>检查 / 伏笔</button>
+
+      <div class="tree-group">AI 模型</div>
+      <select id="nvmodel" class="inp" style="font-size:13px;padding:8px 10px" onchange="nvPickModel(this.value)" title="写小说用哪个模型（硅基流动）"></select>
+      <div class="mut" style="font-size:11px;margin-top:5px;line-height:1.5">续写 / 润色 / 卡片 / 起名 / 抽卡 都用它</div>
 
       <div class="tree-group">书籍</div>
       <select id="nvbook" class="inp" style="font-size:13px;padding:8px 10px" onchange="novelSwitch()"></select>
@@ -116,8 +128,36 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
   <!-- ============ 中栏：主工作区 ============ -->
   <main class="main">
 
-    <!-- 面板1：写作对话 -->
-    <div id="p-chat" class="panel on" style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+    <!-- 面板0：每日打字（默认页） -->
+    <div id="p-daily" class="panel on" style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+      <div class="main-hd">
+        <div class="title">每日打字 · <span id="dailyDate">今天</span></div>
+        <div class="row">
+          <span class="mut">连续打字 <b id="dailyStreak" style="color:var(--tx)">0</b> 天</span>
+          <button class="btn ghost" style="padding:7px 12px;font-size:13px" onclick="novelReloadDaily()">刷新</button>
+        </div>
+      </div>
+      <div class="daily-stats">
+        <div class="row">
+          <span>今日 <b id="dailyWords">0</b> 字</span>
+          <span class="mut">/ 目标</span>
+          <input id="dailyGoal" class="inp daily-goal" type="number" min="100" max="50000" step="100" value="3000" onchange="novelDailyGoal(this.value)" title="每日目标字数，可调">
+          <span class="mut">字</span>
+          <b id="dailyPct">0%</b>
+          <span class="mut" id="dailySaveStat"></span>
+        </div>
+        <div class="daily-bar"><div class="daily-fill" id="dailyFill"></div></div>
+      </div>
+      <div class="editor-wrap">
+        <textarea id="dailyBody" class="inp" placeholder="今天写什么都行，先把字数打满…"></textarea>
+        <div class="editor-bar">
+          <span class="mut" id="dailyPath">自动保存 · 字数按正文字符数算，不含文件头和空白</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 面板1：写作对话（辅助） -->
+    <div id="p-chat" class="panel" style="flex:1;display:none;flex-direction:column;overflow:hidden">
       <div class="main-hd">
         <div class="title" id="chatTitle">写作对话</div>
         <div class="row">
@@ -214,9 +254,9 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
         <div class="title">世界观设定</div>
         <div class="row">
           <select id="nvsetting" class="inp" style="width:130px;font-size:13px;padding:7px 10px" onchange="novelLoadSetting()">
-            <option value="world-setting.md">世界观</option>
-            <option value="genre-setting.md">题材设定</option>
-            <option value="writing-style.md">写作风格</option>
+            <option value="世界观.md">世界观</option>
+            <option value="题材设定.md">题材设定</option>
+            <option value="写作风格.md">写作风格</option>
           </select>
           <button class="btn" onclick="novelSaveSetting()">保存</button>
         </div>
@@ -317,6 +357,16 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
 <script>
 window.api = function(url, opts){
   opts = opts || {};
+  // 写小说页的所有 POST 自动带上当前选中的模型（后端白名单校验，不认识就落默认）
+  if(opts.method === 'POST' && url.indexOf('/api/novel/') === 0 && typeof opts.body === 'string'){
+    try{
+      var b = JSON.parse(opts.body);
+      if(b && typeof b === 'object' && !Array.isArray(b) && !b.model && window.nvModel){
+        b.model = window.nvModel;
+        opts = Object.assign({}, opts, {body: JSON.stringify(b)});
+      }
+    }catch(e){}
+  }
   return fetch(url, opts).then(function(r){
     if(r.status === 401){ location.href = '/'; throw new Error('unauthorized'); }
     return r.json();
@@ -352,6 +402,7 @@ window.nvFieldLabels = {
 
 // ---------- 面板切换 ----------
 window.nvPanel = function(pid, btn){
+  if(pid !== 'p-daily'){ novelSaveDailyNow(); }
   document.querySelectorAll('.panel').forEach(function(p){
     p.classList.remove('on');
     if(p.id !== pid){ p.style.display = 'none'; }
@@ -361,6 +412,7 @@ window.nvPanel = function(pid, btn){
   document.querySelectorAll('.toolbtn').forEach(function(b){ b.classList.remove('on'); });
   if(btn){ btn.classList.add('on'); }
   // 切面板时补加载
+  if(pid === 'p-daily' && !window.nvDailyLoaded){ novelLoadDaily(); }
   if(pid === 'p-chapter'){ novelLoadChapters(); }
   if(pid === 'p-card'){ novelLoadCards(); }
   if(pid === 'p-setting'){ novelLoadSetting(); }
@@ -373,8 +425,140 @@ window.novelMsg = function(t, err){
   o.className = 'msg' + (err ? ' err' : '');
   o.textContent = t || '';
 };
+// ---------- 每日打字（默认页，自动保存） ----------
+window.nvDailyLoaded = false;
+window.nvDailyDate = '';
+window.nvDailyGoal = 3000;
+window.nvDailyDirty = false;
+window.nvDailyTimer = null;
+window.nvDailySaving = false;
+window.novelDailyCount = function(text){
+  // 与后端/每晚日志同口径：正文字符数，不含文件头（编辑器里本来就没有）和空白
+  return String(text || '').replace(/\s/g, '').length;
+};
+window.novelDailyPaint = function(words, streak){
+  var goal = window.nvDailyGoal || 3000;
+  var pct = goal > 0 ? Math.round(words * 100 / goal) : 0;
+  document.getElementById('dailyWords').textContent = words;
+  document.getElementById('dailyPct').textContent = pct + '%';
+  var fill = document.getElementById('dailyFill');
+  fill.style.width = Math.min(100, pct) + '%';
+  fill.className = 'daily-fill' + (words >= goal ? ' done' : '');
+  if(streak != null){ document.getElementById('dailyStreak').textContent = streak; }
+};
+window.novelLoadDaily = function(){
+  api('/api/novel/daily').then(function(d){
+    if(!d.ok){ novelMsg(d.err || '每日打字加载失败', true); return; }
+    var t = d.daily;
+    window.nvDailyLoaded = true;
+    window.nvDailyDate = t.date;
+    window.nvDailyGoal = t.goal || 3000;
+    window.nvDailyDirty = false;
+    document.getElementById('dailyDate').textContent = t.date;
+    document.getElementById('dailyGoal').value = window.nvDailyGoal;
+    document.getElementById('dailyBody').value = t.body || '';
+    document.getElementById('dailyPath').textContent =
+      '自动保存 · ' + t.path + ' · 字数按正文字符数算，不含文件头和空白';
+    document.getElementById('dailySaveStat').textContent = '';
+    novelDailyPaint(t.words, t.streak);
+    var ta = document.getElementById('dailyBody');
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }).catch(function(){ novelMsg('每日打字加载失败', true); });
+};
+window.novelReloadDaily = function(){
+  novelSaveDailyNow();
+  window.nvDailyLoaded = false;
+  novelLoadDaily();
+};
+window.novelSaveDailyNow = function(){
+  if(!window.nvDailyLoaded || !window.nvDailyDirty || window.nvDailySaving){ return; }
+  if(window.nvDailyTimer){ clearTimeout(window.nvDailyTimer); window.nvDailyTimer = null; }
+  window.nvDailySaving = true;
+  var body = document.getElementById('dailyBody').value;
+  var stat = document.getElementById('dailySaveStat');
+  stat.textContent = '保存中…';
+  api('/api/novel/daily/save', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({date:window.nvDailyDate, body:body})})
+    .then(function(d){
+      window.nvDailySaving = false;
+      if(d.ok){
+        // 保存期间又打了字就保持 dirty，等下一轮自动保存
+        window.nvDailyDirty = document.getElementById('dailyBody').value !== body;
+        stat.textContent = window.nvDailyDirty ? '有新内容，待保存…' : '已自动保存';
+        novelDailyPaint(novelDailyCount(document.getElementById('dailyBody').value),
+                        d.daily.streak);
+        if(window.nvDailyDirty){ novelDailyQueueSave(); }
+      } else {
+        stat.textContent = '保存失败：' + (d.err || '未知错误') + '（内容还在页面里）';
+      }
+    }).catch(function(){
+      window.nvDailySaving = false;
+      stat.textContent = '保存失败，网络恢复后继续打字会自动重试（内容还在页面里）';
+    });
+};
+window.novelDailyQueueSave = function(){
+  if(window.nvDailyTimer){ clearTimeout(window.nvDailyTimer); }
+  window.nvDailyTimer = setTimeout(novelSaveDailyNow, 800);
+};
+window.novelDailyGoal = function(v){
+  var goal = parseInt(v, 10);
+  if(!goal || goal < 100 || goal > 50000){
+    novelMsg('目标字数要在 100–50000 之间', true);
+    document.getElementById('dailyGoal').value = window.nvDailyGoal;
+    return;
+  }
+  api('/api/novel/daily/goal', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({goal:goal})})
+    .then(function(d){
+      if(d.ok){
+        window.nvDailyGoal = d.goal;
+        novelDailyPaint(novelDailyCount(document.getElementById('dailyBody').value), null);
+        novelMsg('每日目标已改为 ' + d.goal + ' 字');
+      } else {
+        novelMsg(d.err || '目标保存失败', true);
+        document.getElementById('dailyGoal').value = window.nvDailyGoal;
+      }
+    });
+};
+document.addEventListener('DOMContentLoaded', function(){
+  var ta = document.getElementById('dailyBody');
+  if(!ta){ return; }
+  ta.addEventListener('input', function(){
+    window.nvDailyDirty = true;
+    novelDailyPaint(novelDailyCount(ta.value), null);
+    document.getElementById('dailySaveStat').textContent = '待保存…';
+    novelDailyQueueSave();
+  });
+  ta.addEventListener('blur', novelSaveDailyNow);
+});
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState === 'hidden'){ novelSaveDailyNow(); }
+});
+
+window.nvModel = '';
+window.nvModels = [];
+window.nvInitModels = function(list, def){
+  window.nvModels = list || [];
+  var saved = '';
+  try { saved = localStorage.getItem('nv_model') || ''; } catch(e){}
+  var ok = window.nvModels.some(function(m){ return m.id === saved; });
+  window.nvModel = ok ? saved : (def || (window.nvModels[0] && window.nvModels[0].id) || '');
+  var sel = document.getElementById('nvmodel');
+  if(sel){
+    sel.innerHTML = window.nvModels.map(function(m){
+      return '<option value="' + escAttr(m.id) + '"' + (m.id === window.nvModel ? ' selected' : '') + '>'
+        + escapeHtml(m.label) + '</option>';
+    }).join('');
+  }
+};
+window.nvPickModel = function(v){
+  window.nvModel = v || '';
+  try { localStorage.setItem('nv_model', window.nvModel); } catch(e){}
+};
 window.novelLoadBooks = function(){
   api('/api/novel/books').then(function(d){
+    if(d.models && d.models.length){ nvInitModels(d.models, d.default_model); }
     var sel = document.getElementById('nvbook');
     window.nvBook = d.current || '';
     var opts = '<option value="">（先新建或选一本书）</option>';
@@ -497,7 +681,7 @@ window.novelLoadSetting = function(){
   var name = document.getElementById('nvsetting').value;
   api('/api/novel/settings?book=' + encodeURIComponent(window.nvBook)).then(function(d){
     if(d.settings){
-      var map = {'world-setting.md': d.settings.world, 'genre-setting.md': d.settings.genre_note, 'writing-style.md': d.settings.style};
+      var map = {'世界观.md': d.settings.world, '题材设定.md': d.settings.genre_note, '写作风格.md': d.settings.style};
       document.getElementById('nvsettingbody').value = map[name] || '';
     }
   });
@@ -616,10 +800,11 @@ window.novelMakeSummary = function(){
 
 // ---------- 对话发送（核心） ----------
 window.novelSend = function(){
-  if(!window.nvBook){ novelMsg('先新建或选一本书', true); return; }
   var inst = document.getElementById('nvchinst').value.trim();
   if(!inst){ return; }
   var mode = document.getElementById('nvchatmode').value;
+  // 「只问不写」走通用问答，不依赖书籍/章节，没书也能问
+  if(mode !== 'ask' && !window.nvBook){ novelMsg('先新建或选一本书', true); return; }
   var box = document.getElementById('chatBox');
   // 去掉空状态
   var empty = box.querySelector('.chat-empty');
@@ -837,6 +1022,7 @@ window.novelSummaries = function(){
 };
 
 window.onload = function(){
+  novelLoadDaily();
   novelLoadBooks();
 };
 </script>

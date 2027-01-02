@@ -7,12 +7,12 @@
 - 专用目录：`08-小说创作` 只由本模块写，`fileops.ALLOWED_TOP` 已排除它，
   自然语言「建目录/移动/改名」碰不到这里。
 - RAG：人物/势力/地点/物品/剧情/大纲等「设定卡」正常进向量库（写章节时召回）；
-  章节正文 `chapters/` 不进（见 `rag.skip_file` 对 `08-小说创作` 的排除）。
+  章节正文 `章节/` 不进（见 `rag.skip_file` 对 `08-小说创作` 的排除）。
 - 路径安全：所有目标都相对 `user_dir(user)/08-小说创作`，书名/卡名/章节名一律
   走 `storage.slugify`，并 `resolve()` + `startswith(root)` 双保险，拒绝越界。
 """
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import storage
@@ -22,18 +22,20 @@ from config import user_dir
 # ---------------- 常量 ----------------
 
 NOVEL_DIR = "08-小说创作"        # 与 config.CATEGORIES 对齐；改名前先改 config
+DAILY_DIR = "每日打字"           # 08-小说创作/每日打字/YYYY-MM/YYYY-MM-DD.md，与书无关
+DEFAULT_DAILY_GOAL = 3000        # 每日打字目标字数默认值（可调，存用户 state）
 
 # 每本书内部的固定子目录（新建书时生成，Obsidian 可见）
-BOOK_DIRS = ("settings", "characters", "factions", "places", "items",
-             "plots", "outlines", "chapters")
+BOOK_DIRS = ("设定", "人物", "势力", "地点", "物品",
+             "剧情", "大纲", "章节")
 
 # 卡类型 -> (子目录, frontmatter type 值)
 KIND_DIR = {
-    "character": ("characters", "character"),
-    "faction": ("factions", "faction"),
-    "place": ("places", "place"),
-    "item": ("items", "item"),
-    "plot": ("plots", "plot"),
+    "character": ("人物", "character"),
+    "faction": ("势力", "faction"),
+    "place": ("地点", "place"),
+    "item": ("物品", "item"),
+    "plot": ("剧情", "plot"),
 }
 
 CARD_STATUSES = ("active", "archived", "dead")          # 人物状态
@@ -135,9 +137,9 @@ def list_books(user):
     for p in sorted(root.iterdir()):
         if not p.is_dir() or p.name.startswith((".", "_")):
             continue
-        if not (p / "story.md").is_file():
+        if not (p / "书籍信息.md").is_file():
             continue
-        fm, _ = _parse_fm(p / "story.md")
+        fm, _ = _parse_fm(p / "书籍信息.md")
         out.append({
             "name": p.name,
             "title": fm.get("title") or p.name,
@@ -160,11 +162,11 @@ def create_book(user, name, genre="", summary=""):
         return None, "已存在同名书"
     for sub in BOOK_DIRS:
         (d / sub).mkdir(parents=True, exist_ok=True)
-    story = d / "story.md"
+    story = d / "书籍信息.md"
     story.write_text(STORY_TMPL % {
         "title": name, "genre": genre.strip(), "summary": summary.strip(),
     }, encoding="utf-8")
-    (d / "_novel_index.md").write_text(INDEX_TMPL % {"title": name}, encoding="utf-8")
+    (d / "小说索引.md").write_text(INDEX_TMPL % {"title": name}, encoding="utf-8")
     return slug, ""
 
 
@@ -178,6 +180,143 @@ def switch_book(user, book):
     st["novel_book"] = book
     storage.save_state(user, st)
     return book
+
+
+# ---------------- 每日打字 ----------------
+# 入口默认页：打开就是今天的打字文件，可直接打字、自动保存。
+# 字数口径与每晚日志一致：正文字符数，不含 frontmatter 和空白。
+
+def _today():
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    except Exception:
+        return date.today()
+
+
+def count_words(text):
+    """整份 Markdown 的字数：去掉 frontmatter，再去掉全部空白后数剩余字符。"""
+    _, body = tasks.split_fm(text or "")
+    return len(re.sub(r"\s+", "", body))
+
+
+def _count_body(body):
+    """编辑器正文（已不含 frontmatter）的字数，与 count_words 同口径。"""
+    return len(re.sub(r"\s+", "", body or ""))
+
+
+def _daily_goal(user):
+    try:
+        goal = int(storage.load_state(user).get("daily_goal") or 0)
+    except Exception:
+        goal = 0
+    return goal if 100 <= goal <= 50000 else DEFAULT_DAILY_GOAL
+
+
+def set_daily_goal(user, goal):
+    try:
+        goal = int(goal)
+    except Exception:
+        return None, "目标字数必须是数字"
+    if not 100 <= goal <= 50000:
+        return None, "目标字数要在 100–50000 之间"
+    st = storage.load_state(user)
+    st["daily_goal"] = goal
+    storage.save_state(user, st)
+    return goal, ""
+
+
+def _parse_daily_date(date_str):
+    if not (date_str or "").strip():
+        return _today()
+    try:
+        return datetime.strptime(date_str.strip(), "%Y-%m-%d").date()
+    except Exception:
+        return None
+
+
+def _daily_path(user, d):
+    return novel_root(user) / DAILY_DIR / d.strftime("%Y-%m") / (d.isoformat() + ".md")
+
+
+def _daily_fm(d):
+    return ("title: %s 每日打字\ndate: %s\ntype: daily-typing\ntags: [每日打字]"
+            % (d.isoformat(), d.isoformat()))
+
+
+def _daily_words_on(user, d):
+    p = _daily_path(user, d)
+    if not p.is_file():
+        return 0
+    try:
+        return count_words(p.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+
+
+def daily_streak(user, today=None):
+    """连续打字天数：按天往回数正文字数 > 0 的日子。
+    今天还没写时从昨天起数（当天没结束不算断），写了就把今天算进去。"""
+    today = today or _today()
+    d = today if _daily_words_on(user, today) > 0 else today - timedelta(days=1)
+    streak = 0
+    while streak < 3650 and _daily_words_on(user, d) > 0:
+        streak += 1
+        d -= timedelta(days=1)
+    return streak
+
+
+def _daily_view(user, d, body):
+    return {
+        "date": d.isoformat(),
+        "body": body,
+        "words": _count_body(body),
+        "goal": _daily_goal(user),
+        "streak": daily_streak(user),
+        "path": "%s/%s/%s/%s.md" % (NOVEL_DIR, DAILY_DIR,
+                                     d.strftime("%Y-%m"), d.isoformat()),
+    }
+
+
+def get_daily(user, date_str=""):
+    """取某天（默认今天）的打字正文；今天的文件不存在就建（空正文 + 文件头）。"""
+    d = _parse_daily_date(date_str)
+    if d is None:
+        return None, "日期格式不对（YYYY-MM-DD）"
+    if d > _today():
+        return None, "不能提前打未来的字"
+    p = _daily_path(user, d)
+    if not p.is_file():
+        if d != _today():
+            return _daily_view(user, d, ""), ""
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("---\n%s\n---\n\n" % _daily_fm(d), encoding="utf-8")
+        return _daily_view(user, d, ""), ""
+    _, body = _parse_fm(p)
+    return _daily_view(user, d, body.strip("\n")), ""
+
+
+def save_daily(user, date_str, body):
+    """保存某天正文，保留已有文件头（Obsidian 手改过也不丢）。"""
+    d = _parse_daily_date(date_str)
+    if d is None:
+        return None, "日期格式不对（YYYY-MM-DD）"
+    if d > _today():
+        return None, "不能提前打未来的字"
+    p = _daily_path(user, d)
+    raw = ""
+    if p.is_file():
+        try:
+            raw, _ = tasks.split_fm(p.read_text(encoding="utf-8"))
+        except Exception:
+            raw = ""
+    if not raw:
+        raw = _daily_fm(d)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    text = (body or "").rstrip()
+    p.write_text("---\n%s\n---\n\n%s\n" % (raw, text) if text
+                 else "---\n%s\n---\n\n" % raw, encoding="utf-8")
+    return _daily_view(user, d, text), ""
 
 
 # ---------------- 卡（人物/势力/地点/物品/剧情） ----------------
@@ -282,7 +421,7 @@ def create_card(user, book, kind, fields):
 # ---------------- 章节 ----------------
 
 def list_chapters(user, book):
-    cdir = _book_subdir(user, book, "chapters")
+    cdir = _book_subdir(user, book, "章节")
     if not cdir or not cdir.is_dir():
         return []
     out = []
@@ -321,7 +460,7 @@ def create_chapter(user, book, title, volume=1, body=""):
     title = (title or "").strip()
     if not title:
         return None, "章节标题不能为空"
-    cdir = _book_subdir(user, book, "chapters")
+    cdir = _book_subdir(user, book, "章节")
     if not cdir:
         return None, "书不存在"
     try:
@@ -329,7 +468,7 @@ def create_chapter(user, book, title, volume=1, body=""):
     except Exception:
         volume = 1
     order = _next_order(user, book, volume)
-    fn = "vol-%d-ch-%03d-%s.md" % (volume, order, _slug(title, 30))
+    fn = "第%d卷第%03d章-%s.md" % (volume, order, _slug(title, 30))
     p = cdir / fn
     fm = "\n".join([
         "---",
@@ -347,7 +486,7 @@ def create_chapter(user, book, title, volume=1, body=""):
 
 
 def _find_chapter(user, book, volume, order):
-    cdir = _book_subdir(user, book, "chapters")
+    cdir = _book_subdir(user, book, "章节")
     if not cdir:
         return None
     try:
@@ -398,12 +537,12 @@ def save_chapter(user, book, volume, order, body, status=None):
 
 # ---------------- 设定 / 世界观 ----------------
 
-SETTINGS_FILES = ("world-setting.md", "genre-setting.md", "writing-style.md")
+SETTINGS_FILES = ("世界观.md", "题材设定.md", "写作风格.md")
 
 
 def _setting_text(user, book, name):
-    """读 settings/ 下某个设定文件正文（不含 frontmatter），不存在返回空。"""
-    sdir = _book_subdir(user, book, "settings")
+    """读 设定/ 下某个设定文件正文（不含 frontmatter），不存在返回空。"""
+    sdir = _book_subdir(user, book, "设定")
     if not sdir:
         return ""
     p = sdir / name
@@ -418,32 +557,32 @@ def _setting_text(user, book, name):
 
 
 def get_settings(user, book):
-    """返回这本书的设定快照（世界观/题材/风格 + story.md 简介），供网页展示与 AI 上下文。"""
+    """返回这本书的设定快照（世界观/题材/风格 + 书籍信息.md 简介），供网页展示与 AI 上下文。"""
     d = _book_dir(user, book)
     out = {"title": book, "genre": "", "summary": "", "world": "", "genre_note": "", "style": ""}
     if d:
-        fm, body = _parse_fm(d / "story.md")
+        fm, body = _parse_fm(d / "书籍信息.md")
         out.update({
             "title": fm.get("title") or book,
             "genre": fm.get("genre", ""),
             "summary": fm.get("summary", "") or body.strip()[:200],
         })
-    out["world"] = _setting_text(user, book, "world-setting.md")
-    out["genre_note"] = _setting_text(user, book, "genre-setting.md")
-    out["style"] = _setting_text(user, book, "writing-style.md")
+    out["world"] = _setting_text(user, book, "世界观.md")
+    out["genre_note"] = _setting_text(user, book, "题材设定.md")
+    out["style"] = _setting_text(user, book, "写作风格.md")
     return out
 
 
 def save_setting(user, book, name, body):
-    """写 settings/ 下某个设定文件（frontmatter 只保留 title/type）。"""
+    """写 设定/ 下某个设定文件（frontmatter 只保留 title/type）。"""
     if name not in SETTINGS_FILES:
         return None, "未知设定文件"
-    sdir = _book_subdir(user, book, "settings")
+    sdir = _book_subdir(user, book, "设定")
     if not sdir:
         return None, "书不存在"
     sdir.mkdir(parents=True, exist_ok=True)
-    title = {"world-setting.md": "世界观", "genre-setting.md": "题材设定",
-             "writing-style.md": "写作风格"}[name]
+    title = {"世界观.md": "世界观", "题材设定.md": "题材设定",
+             "写作风格.md": "写作风格"}[name]
     p = sdir / name
     p.write_text("---\ntitle: %s\ntype: setting\n---\n\n%s\n"
                  % (title, (body or "").strip()), encoding="utf-8")
@@ -452,6 +591,28 @@ def save_setting(user, book, name, body):
 
 
 # ---------------- AI 辅助（惰性接 LLM，失败不崩页面） ----------------
+
+# ---------------- 可选模型（硅基流动） ----------------
+# 2026-12-30 在服务器实测（同一句「深夜，旧书店」写作用例）：
+#   V3.2  ~2s 短写 / ~6s 写 200 字，文笔最好；V4-Pro ~6s，带思考，最稳最强；
+#   Qwen2.5-72B  ~1s 短写 / ~7s 长写，稳；V3  ~1.5s，老牌；
+#   Qwen3.6-35B / GLM-5.3 / Qwen3.8-27B 思考太久（40~74s）没放进选项；V4-Flash / Kimi-K2.6 超时。
+# id 是硅基流动的 model 名；label 给前端下拉显示。
+NOVEL_MODELS = [
+    ("deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek-V4.1-Flash · 最快（推荐）"),
+    ("deepseek-ai/DeepSeek-V3.2", "DeepSeek-V3.2 · 文笔好"),
+    ("deepseek-ai/DeepSeek-V4-Pro", "DeepSeek-V4-Pro · 最强（会思考，较慢）"),
+    ("Qwen/Qwen2.5-72B-Instruct", "通义千问 2.5-72B · 快稳"),
+    ("deepseek-ai/DeepSeek-V3", "DeepSeek-V3 · 老牌稳"),
+]
+DEFAULT_MODEL = NOVEL_MODELS[0][0]
+
+
+def _pick_model(model):
+    """白名单校验：不在列表里（或为空）就用默认，不信任前端传值。"""
+    m = (model or "").strip()
+    return m if any(m == row[0] for row in NOVEL_MODELS) else DEFAULT_MODEL
+
 
 def _llm():
     """惰性创建 LLM 客户端，避免 import 本模块就强依赖 httpx / 密钥。"""
@@ -488,7 +649,7 @@ def _card_full_text(user, book, kind, name):
     return {}, ""
 
 
-def gen_card(user, book, kind, hint):
+def gen_card(user, book, kind, hint, model=None):
     """给一句话设定，让 LLM 按 frontmatter 结构补全一张卡，返回结构化字段（不落盘）。"""
     if kind not in KIND_DIR:
         return None, "未知卡片类型"
@@ -505,9 +666,7 @@ def gen_card(user, book, kind, hint):
            "、".join("%s(%s)" % (f, labels.get(f, f)) for f in fields),
            hint.strip()[:400])
     )
-    raw = _llm().chat_messages(
-        [{"role": "user", "content": prompt}],
-        tier="router", max_tokens=600, models=["glm-4.7-flash"])
+    raw = _llm().chat_sf(prompt, max_tokens=600, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "生成失败，稍后重试"
     raw = _strip_fence(raw)
@@ -581,7 +740,7 @@ def chapter_context(user, book, volume, order, limit_chars=6000):
     return {"blocks": blocks, "text": text}
 
 
-def write_chapter(user, book, volume, order, instruction="", max_tokens=1500):
+def write_chapter(user, book, volume, order, instruction="", max_tokens=1500, model=None):
     """AI 续写/写正文：带上 chapter_context 召回，追加到本章正文后。返回追加后的全文。"""
     ch = get_chapter(user, book, volume, order)
     if not ch:
@@ -595,9 +754,7 @@ def write_chapter(user, book, volume, order, instruction="", max_tokens=1500):
         "请接着写下一段（自然衔接，不重复已有内容，500~800 字）："
         % (ctx["text"] or "（无）", ch["title"], (ch["body"] or "（空）")[-1500:])
     )
-    raw = _llm().chat_messages(
-        [{"role": "user", "content": prompt}],
-        tier="router", max_tokens=max_tokens, models=["glm-4.7-flash"])
+    raw = _llm().chat_sf(prompt, max_tokens=max_tokens, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "续写失败，稍后重试"
     new_body = (ch["body"] + "\n\n" + raw.strip()).strip()
@@ -607,7 +764,7 @@ def write_chapter(user, book, volume, order, instruction="", max_tokens=1500):
     return new_body, ""
 
 
-def check_consistency(user, book):
+def check_consistency(user, book, model=None):
     """五维一致性检查：时间线/人物关系/世界观/伏笔/能力等级。只出报告，不改正文。"""
     chs = list_chapters(user, book)
     if not chs:
@@ -630,9 +787,7 @@ def check_consistency(user, book):
         "每节列出「发现的问题」；没问题的维度写「暂未发现」。不要编造，只依据给的材料。"
         % (st["world"] or "（无）", char_sum or "（无）", plot_sum or "（无）", ch_sum)
     )
-    raw = _llm().chat_messages(
-        [{"role": "user", "content": prompt}],
-        tier="router", max_tokens=1200, models=["glm-4.7-flash"])
+    raw = _llm().chat_sf(prompt, max_tokens=1200, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "检查失败，稍后重试"
     return _strip_fence(raw).strip(), ""
@@ -668,7 +823,7 @@ def relations_graph(user, book):
 
 # ---------------- M3：去 AI 味 + 伏笔回收 ----------------
 
-def polish(user, book, volume, order, max_tokens=1500):
+def polish(user, book, volume, order, max_tokens=1500, model=None):
     """对某章正文做去 AI 味润色：清翻译腔/过度总结/对话同质化。返回润色后全文（不落盘，交用户定夺）。"""
     ch = get_chapter(user, book, volume, order)
     if not ch or not ch["body"].strip():
@@ -684,16 +839,14 @@ def polish(user, book, volume, order, max_tokens=1500):
         + (("写作风格：%s\n\n" % st["style"]) if st["style"] else "")
         + "正文：\n%s\n\n直接输出润色后的全文，不要解释。" % ch["body"]
     )
-    raw = _llm().chat_messages(
-        [{"role": "user", "content": prompt}],
-        tier="router", max_tokens=max_tokens, models=["glm-4.7-flash"])
+    raw = _llm().chat_sf(prompt, max_tokens=max_tokens, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "润色失败，稍后重试"
     return _strip_fence(raw).strip(), ""
 
 
 def _plot_path(user, book, name):
-    cdir = _book_subdir(user, book, "plots")
+    cdir = _book_subdir(user, book, "剧情")
     if not cdir:
         return None
     target = _slug(name)
@@ -781,7 +934,7 @@ def _parse_name_list(raw):
     return out
 
 
-def gen_names(user, book, kind, count=10, extra=""):
+def gen_names(user, book, kind, count=10, extra="", model=None):
     """起名：一次生成 count 个指定类型的名字。返回 (names:list, err)。"""
     if kind not in NAME_KINDS:
         return None, "未知名字类型"
@@ -812,7 +965,7 @@ def gen_names(user, book, kind, count=10, extra=""):
         % (count, NAME_KINDS[kind], _NAME_HINTS[kind], ctx,
            ("额外要求：%s\n" % extra) if extra else "")
     )
-    raw = _llm().chat_sf(prompt, max_tokens=800)
+    raw = _llm().chat_sf(prompt, max_tokens=800, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "生成失败，稍后重试"
     names = _parse_name_list(raw)
@@ -848,7 +1001,7 @@ def _summary_path(user, book):
     return (d / SUMMARY_FILE) if d else None
 
 
-def chapter_summary(user, book, volume, order):
+def chapter_summary(user, book, volume, order, model=None):
     """用 AI 为本 chapter 生成一句话情节点摘要（不落盘）。返回 (text, err)。"""
     ch = get_chapter(user, book, volume, order)
     if not ch or not ch["body"].strip():
@@ -859,7 +1012,7 @@ def chapter_summary(user, book, volume, order):
         "章节标题：%s\n正文：\n%s"
         % (ch["title"], ch["body"][:3000])
     )
-    raw = _llm().chat_sf(prompt, max_tokens=300)
+    raw = _llm().chat_sf(prompt, max_tokens=300, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "摘要生成失败"
     return _strip_fence(raw).strip().replace("\n", " "), ""
@@ -903,9 +1056,9 @@ def list_summaries(user, book):
     return out
 
 
-def gen_and_save_summary(user, book, volume, order):
+def gen_and_save_summary(user, book, volume, order, model=None):
     """一步到位：生成并保存本章摘要。"""
-    text, err = chapter_summary(user, book, volume, order)
+    text, err = chapter_summary(user, book, volume, order, model=model)
     if err:
         return None, err
     _, err2 = save_summary(user, book, volume, order, text)
@@ -916,7 +1069,7 @@ def gen_and_save_summary(user, book, volume, order):
 
 # ---- 抽卡模式（P1）----
 
-def draw_cards(user, book, prompt_text, count=3, max_tokens=1200):
+def draw_cards(user, book, prompt_text, count=3, max_tokens=1200, model=None):
     """抽卡：对同一个提示生成 count 个不同回复，供用户挑。
 
     靠 temperature 拉高多样性；逐个生成（不是并发），失败的不计入。
@@ -946,9 +1099,8 @@ def draw_cards(user, book, prompt_text, count=3, max_tokens=1200):
         # temperature 逐次提高，拉开候选差异
         temp = 0.8 + i * 0.2
         try:
-            out = client.chat_messages(
-                [{"role": "user", "content": ctx + prompt_text}],
-                tier="main", max_tokens=max_tokens)
+            out = client.chat_sf(ctx + prompt_text, max_tokens=max_tokens,
+                                 model=_pick_model(model), temperature=temp)
         except Exception:
             out = None
         if out and not out.startswith("[模型调用失败]"):
@@ -960,7 +1112,7 @@ def draw_cards(user, book, prompt_text, count=3, max_tokens=1200):
 
 # ---- 脑洞生成器 / 简介生成器（P1）----
 
-def gen_idea(user, book, gender="男频", genre="", trend=""):
+def gen_idea(user, book, gender="男频", genre="", trend="", model=None):
     """脑洞生成器：按男/女频 + 题材 + 市场趋势生成开书灵感。返回 (text, err)。"""
     prompt = (
         "你是网文选题策划。请为「%s」%s 生成 3 个有市场潜力的开书脑洞。\n"
@@ -970,13 +1122,13 @@ def gen_idea(user, book, gender="男频", genre="", trend=""):
         % (gender or "男频", ("「%s」题材" % genre) if genre else "",
            ("当前市场趋势：%s\n" % trend) if trend else "")
     )
-    raw = _llm().chat_sf(prompt, max_tokens=1200)
+    raw = _llm().chat_sf(prompt, max_tokens=1200, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "生成失败，稍后重试"
     return _strip_fence(raw).strip(), ""
 
 
-def gen_blurb(user, book, style_ref=""):
+def gen_blurb(user, book, style_ref="", model=None):
     """简介生成器：根据本书资料生成简介，或仿写参考风格。返回 (text, err)。"""
     st = get_settings(user, book) if book else {}
     chars = list_cards(user, book, "character") if book else []
@@ -1010,7 +1162,7 @@ def gen_blurb(user, book, style_ref=""):
         % ("\n".join(parts),
            ("参考风格（仿写）：%s\n" % style_ref) if style_ref else "")
     )
-    raw = _llm().chat_sf(prompt, max_tokens=800)
+    raw = _llm().chat_sf(prompt, max_tokens=800, model=_pick_model(model))
     if not raw or raw.startswith("[模型调用失败]"):
         return None, "生成失败，稍后重试"
     return _strip_fence(raw).strip(), ""
