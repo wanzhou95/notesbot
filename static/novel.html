@@ -218,9 +218,9 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-ser
         <div class="title">世界观设定</div>
         <div class="row">
           <select id="nvsetting" class="inp" style="width:130px;font-size:13px;padding:7px 10px" onchange="novelLoadSetting()">
-            <option value="world-setting.md">世界观</option>
-            <option value="genre-setting.md">题材设定</option>
-            <option value="writing-style.md">写作风格</option>
+            <option value="世界观.md">世界观</option>
+            <option value="题材设定.md">题材设定</option>
+            <option value="写作风格.md">写作风格</option>
           </select>
           <button class="btn" onclick="novelSaveSetting()">保存</button>
         </div>
@@ -532,7 +532,7 @@ window.novelLoadSetting = function(){
   var name = document.getElementById('nvsetting').value;
   api('/api/novel/settings?book=' + encodeURIComponent(window.nvBook)).then(function(d){
     if(d.settings){
-      var map = {'world-setting.md': d.settings.world, 'genre-setting.md': d.settings.genre_note, 'writing-style.md': d.settings.style};
+      var map = {'世界观.md': d.settings.world, '题材设定.md': d.settings.genre_note, '写作风格.md': d.settings.style};
       document.getElementById('nvsettingbody').value = map[name] || '';
     }
   });

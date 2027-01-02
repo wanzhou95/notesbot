@@ -544,16 +544,16 @@ pip install yt-dlp imageio-ffmpeg python-multipart
 
 ```
 08-小说创作/<书>/
-├── story.md            书本身（题材 / 状态 / 简介）
-├── _novel_index.md     进度 + 一致性检查记录
-├── settings/           世界观 / 题材设定 / 写作风格
-├── characters/         人物卡（阵营/欲望/性格/实力/势力/关联）
-├── factions/           势力
-├── places/             地点
-├── items/              物品
-├── plots/              剧情卡（含伏笔）
-├── outlines/           大纲
-└── chapters/           章节（vol-N-ch-XXX），正文不进 RAG
+├── 书籍信息.md          书本身（题材 / 状态 / 简介）
+├── 小说索引.md          进度 + 一致性检查记录
+├── 设定/                世界观.md / 题材设定.md / 写作风格.md
+├── 人物/                人物卡（阵营/欲望/性格/实力/势力/关联）
+├── 势力/
+├── 地点/
+├── 物品/
+├── 剧情/                剧情卡（含伏笔）
+├── 大纲/
+└── 章节/                第N卷第NNN章-标题.md，正文不进 RAG
 ```
 
 ### 聊天命令
@@ -581,7 +581,7 @@ pip install yt-dlp imageio-ffmpeg python-multipart
 ### 边界与安全
 
 - **专用目录**：`08-小说创作` 已从 `fileops.ALLOWED_TOP` 排除，自然语言「建目录/移动/改名」碰不到。
-- **RAG**：设定卡进向量库（写章节召回）；`chapters/` 章节正文不进。
+- **RAG**：设定卡进向量库（写章节召回）；`章节/` 章节正文不进。
 - **路径安全**：书名/卡名/章节名一律 `storage.slugify` + `resolve().startswith(root)` 双保险。
 - **模型白名单**：前端传的 model 不信任，`_pick_model` 强制回落到列表内。
 

@@ -7,7 +7,7 @@
 - 专用目录：`08-小说创作` 只由本模块写，`fileops.ALLOWED_TOP` 已排除它，
   自然语言「建目录/移动/改名」碰不到这里。
 - RAG：人物/势力/地点/物品/剧情/大纲等「设定卡」正常进向量库（写章节时召回）；
-  章节正文 `chapters/` 不进（见 `rag.skip_file` 对 `08-小说创作` 的排除）。
+  章节正文 `章节/` 不进（见 `rag.skip_file` 对 `08-小说创作` 的排除）。
 - 路径安全：所有目标都相对 `user_dir(user)/08-小说创作`，书名/卡名/章节名一律
   走 `storage.slugify`，并 `resolve()` + `startswith(root)` 双保险，拒绝越界。
 """
@@ -24,16 +24,16 @@ from config import user_dir
 NOVEL_DIR = "08-小说创作"        # 与 config.CATEGORIES 对齐；改名前先改 config
 
 # 每本书内部的固定子目录（新建书时生成，Obsidian 可见）
-BOOK_DIRS = ("settings", "characters", "factions", "places", "items",
-             "plots", "outlines", "chapters")
+BOOK_DIRS = ("设定", "人物", "势力", "地点", "物品",
+             "剧情", "大纲", "章节")
 
 # 卡类型 -> (子目录, frontmatter type 值)
 KIND_DIR = {
-    "character": ("characters", "character"),
-    "faction": ("factions", "faction"),
-    "place": ("places", "place"),
-    "item": ("items", "item"),
-    "plot": ("plots", "plot"),
+    "character": ("人物", "character"),
+    "faction": ("势力", "faction"),
+    "place": ("地点", "place"),
+    "item": ("物品", "item"),
+    "plot": ("剧情", "plot"),
 }
 
 CARD_STATUSES = ("active", "archived", "dead")          # 人物状态
@@ -135,9 +135,9 @@ def list_books(user):
     for p in sorted(root.iterdir()):
         if not p.is_dir() or p.name.startswith((".", "_")):
             continue
-        if not (p / "story.md").is_file():
+        if not (p / "书籍信息.md").is_file():
             continue
-        fm, _ = _parse_fm(p / "story.md")
+        fm, _ = _parse_fm(p / "书籍信息.md")
         out.append({
             "name": p.name,
             "title": fm.get("title") or p.name,
@@ -160,11 +160,11 @@ def create_book(user, name, genre="", summary=""):
         return None, "已存在同名书"
     for sub in BOOK_DIRS:
         (d / sub).mkdir(parents=True, exist_ok=True)
-    story = d / "story.md"
+    story = d / "书籍信息.md"
     story.write_text(STORY_TMPL % {
         "title": name, "genre": genre.strip(), "summary": summary.strip(),
     }, encoding="utf-8")
-    (d / "_novel_index.md").write_text(INDEX_TMPL % {"title": name}, encoding="utf-8")
+    (d / "小说索引.md").write_text(INDEX_TMPL % {"title": name}, encoding="utf-8")
     return slug, ""
 
 
@@ -282,7 +282,7 @@ def create_card(user, book, kind, fields):
 # ---------------- 章节 ----------------
 
 def list_chapters(user, book):
-    cdir = _book_subdir(user, book, "chapters")
+    cdir = _book_subdir(user, book, "章节")
     if not cdir or not cdir.is_dir():
         return []
     out = []
@@ -321,7 +321,7 @@ def create_chapter(user, book, title, volume=1, body=""):
     title = (title or "").strip()
     if not title:
         return None, "章节标题不能为空"
-    cdir = _book_subdir(user, book, "chapters")
+    cdir = _book_subdir(user, book, "章节")
     if not cdir:
         return None, "书不存在"
     try:
@@ -329,7 +329,7 @@ def create_chapter(user, book, title, volume=1, body=""):
     except Exception:
         volume = 1
     order = _next_order(user, book, volume)
-    fn = "vol-%d-ch-%03d-%s.md" % (volume, order, _slug(title, 30))
+    fn = "第%d卷第%03d章-%s.md" % (volume, order, _slug(title, 30))
     p = cdir / fn
     fm = "\n".join([
         "---",
@@ -347,7 +347,7 @@ def create_chapter(user, book, title, volume=1, body=""):
 
 
 def _find_chapter(user, book, volume, order):
-    cdir = _book_subdir(user, book, "chapters")
+    cdir = _book_subdir(user, book, "章节")
     if not cdir:
         return None
     try:
@@ -398,12 +398,12 @@ def save_chapter(user, book, volume, order, body, status=None):
 
 # ---------------- 设定 / 世界观 ----------------
 
-SETTINGS_FILES = ("world-setting.md", "genre-setting.md", "writing-style.md")
+SETTINGS_FILES = ("世界观.md", "题材设定.md", "写作风格.md")
 
 
 def _setting_text(user, book, name):
-    """读 settings/ 下某个设定文件正文（不含 frontmatter），不存在返回空。"""
-    sdir = _book_subdir(user, book, "settings")
+    """读 设定/ 下某个设定文件正文（不含 frontmatter），不存在返回空。"""
+    sdir = _book_subdir(user, book, "设定")
     if not sdir:
         return ""
     p = sdir / name
@@ -418,32 +418,32 @@ def _setting_text(user, book, name):
 
 
 def get_settings(user, book):
-    """返回这本书的设定快照（世界观/题材/风格 + story.md 简介），供网页展示与 AI 上下文。"""
+    """返回这本书的设定快照（世界观/题材/风格 + 书籍信息.md 简介），供网页展示与 AI 上下文。"""
     d = _book_dir(user, book)
     out = {"title": book, "genre": "", "summary": "", "world": "", "genre_note": "", "style": ""}
     if d:
-        fm, body = _parse_fm(d / "story.md")
+        fm, body = _parse_fm(d / "书籍信息.md")
         out.update({
             "title": fm.get("title") or book,
             "genre": fm.get("genre", ""),
             "summary": fm.get("summary", "") or body.strip()[:200],
         })
-    out["world"] = _setting_text(user, book, "world-setting.md")
-    out["genre_note"] = _setting_text(user, book, "genre-setting.md")
-    out["style"] = _setting_text(user, book, "writing-style.md")
+    out["world"] = _setting_text(user, book, "世界观.md")
+    out["genre_note"] = _setting_text(user, book, "题材设定.md")
+    out["style"] = _setting_text(user, book, "写作风格.md")
     return out
 
 
 def save_setting(user, book, name, body):
-    """写 settings/ 下某个设定文件（frontmatter 只保留 title/type）。"""
+    """写 设定/ 下某个设定文件（frontmatter 只保留 title/type）。"""
     if name not in SETTINGS_FILES:
         return None, "未知设定文件"
-    sdir = _book_subdir(user, book, "settings")
+    sdir = _book_subdir(user, book, "设定")
     if not sdir:
         return None, "书不存在"
     sdir.mkdir(parents=True, exist_ok=True)
-    title = {"world-setting.md": "世界观", "genre-setting.md": "题材设定",
-             "writing-style.md": "写作风格"}[name]
+    title = {"世界观.md": "世界观", "题材设定.md": "题材设定",
+             "写作风格.md": "写作风格"}[name]
     p = sdir / name
     p.write_text("---\ntitle: %s\ntype: setting\n---\n\n%s\n"
                  % (title, (body or "").strip()), encoding="utf-8")
@@ -707,7 +707,7 @@ def polish(user, book, volume, order, max_tokens=1500, model=None):
 
 
 def _plot_path(user, book, name):
-    cdir = _book_subdir(user, book, "plots")
+    cdir = _book_subdir(user, book, "剧情")
     if not cdir:
         return None
     target = _slug(name)
